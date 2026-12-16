@@ -1,0 +1,857 @@
+{
+ "meta": {
+  "version": "v0.5",
+  "source": "levels-v0.5.json",
+  "ruleset": "v0.5-grid-v1",
+  "coordinate": "x 向右、y 向下；grid[y][x]；每步 ops=1",
+  "generated_from": "levels-v0.5.json（未改地图 / 未改目标 / 未改 par）",
+  "finding": "5 关 par 均可达（final_ops == par_ops）。L011/L014/L016/L017 的 par 路径不含顶击，且顶击在这 4 关几何下不可达（石块封住井口）——这就是实机“确定性回放动作数长于 par”的直接原因。"
+ },
+ "levels": [
+  {
+   "level_id": "L011",
+   "par_ops": 6,
+   "actions": [
+    {
+     "step": 1,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 1,
+     "from": {
+      "x": 2,
+      "y": 9
+     },
+     "to": {
+      "x": 3,
+      "y": 9
+     }
+    },
+    {
+     "step": 2,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 2,
+     "from": {
+      "x": 3,
+      "y": 9
+     },
+     "to": {
+      "x": 4,
+      "y": 9
+     }
+    },
+    {
+     "step": 3,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 3,
+     "from": {
+      "x": 4,
+      "y": 9
+     },
+     "to": {
+      "x": 5,
+      "y": 9
+     }
+    },
+    {
+     "step": 4,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 4,
+     "from": {
+      "x": 5,
+      "y": 9
+     },
+     "to": {
+      "x": 6,
+      "y": 9
+     }
+    },
+    {
+     "step": 5,
+     "action": "jump_right",
+     "desc": "低跳（上 1 格）",
+     "ops": 1,
+     "cum_ops": 5,
+     "from": {
+      "x": 6,
+      "y": 9
+     },
+     "to": {
+      "x": 7,
+      "y": 8
+     }
+    },
+    {
+     "step": 6,
+     "action": "step_down_right",
+     "desc": "下 1 格（进井）",
+     "ops": 1,
+     "cum_ops": 6,
+     "from": {
+      "x": 7,
+      "y": 8
+     },
+     "to": {
+      "x": 8,
+      "y": 9
+     }
+    }
+   ],
+   "final_ops": 6,
+   "par_reachable": true,
+   "mechanic_used_in_path": false,
+   "mechanic_forced": false,
+   "note": "石块与井口同一行（y=9），把 1 格宽的井口封死：下井要求井口为空，顶击要求井口有石，两者互斥，因此“下井+顶击”在现有数据上不可达。",
+   "proposed_fix": "把石块上移 1 格到 y=8（悬空石，符合顶击视觉）；或去掉井、把石块放在走廊正上方 y=8。par 不变。"
+  },
+  {
+   "level_id": "L013",
+   "par_ops": 10,
+   "actions": [
+    {
+     "step": 1,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 1,
+     "from": {
+      "x": 2,
+      "y": 9
+     },
+     "to": {
+      "x": 3,
+      "y": 9
+     }
+    },
+    {
+     "step": 2,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 2,
+     "from": {
+      "x": 3,
+      "y": 9
+     },
+     "to": {
+      "x": 4,
+      "y": 9
+     }
+    },
+    {
+     "step": 3,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 3,
+     "from": {
+      "x": 4,
+      "y": 9
+     },
+     "to": {
+      "x": 5,
+      "y": 9
+     }
+    },
+    {
+     "step": 4,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 4,
+     "from": {
+      "x": 5,
+      "y": 9
+     },
+     "to": {
+      "x": 6,
+      "y": 9
+     }
+    },
+    {
+     "step": 5,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 5,
+     "from": {
+      "x": 6,
+      "y": 9
+     },
+     "to": {
+      "x": 7,
+      "y": 9
+     }
+    },
+    {
+     "step": 6,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 6,
+     "from": {
+      "x": 7,
+      "y": 9
+     },
+     "to": {
+      "x": 8,
+      "y": 9
+     }
+    },
+    {
+     "step": 7,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 7,
+     "from": {
+      "x": 8,
+      "y": 9
+     },
+     "to": {
+      "x": 9,
+      "y": 9
+     }
+    },
+    {
+     "step": 8,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 8,
+     "from": {
+      "x": 9,
+      "y": 9
+     },
+     "to": {
+      "x": 10,
+      "y": 9
+     }
+    },
+    {
+     "step": 9,
+     "action": "push_stack_right",
+     "desc": "推石叠到另一块石上",
+     "ops": 1,
+     "cum_ops": 9,
+     "from": {
+      "x": 10,
+      "y": 9
+     },
+     "to": {
+      "x": 11,
+      "y": 9
+     },
+     "stone": {
+      "from": {
+       "x": 11,
+       "y": 9
+      },
+      "to": {
+       "x": 12,
+       "y": 8
+      }
+     }
+    },
+    {
+     "step": 10,
+     "action": "push_right",
+     "desc": "推石 1 格",
+     "ops": 1,
+     "cum_ops": 10,
+     "from": {
+      "x": 11,
+      "y": 9
+     },
+     "to": {
+      "x": 12,
+      "y": 9
+     },
+     "stone": {
+      "from": {
+       "x": 12,
+       "y": 9
+      },
+      "to": {
+       "x": 13,
+       "y": 9
+      }
+     }
+    }
+   ],
+   "final_ops": 10,
+   "par_reachable": true,
+   "mechanic_used_in_path": true,
+   "mechanic_forced": true,
+   "note": "顶击同样不可达（石块封井口），但 par 路径真实包含推石与叠石，机制已被使用，可直接作为确定性回放。",
+   "proposed_fix": "若要求两块石都参与，把第二块移出井口即可；par 不变。"
+  },
+  {
+   "level_id": "L014",
+   "par_ops": 10,
+   "actions": [
+    {
+     "step": 1,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 1,
+     "from": {
+      "x": 2,
+      "y": 9
+     },
+     "to": {
+      "x": 3,
+      "y": 9
+     }
+    },
+    {
+     "step": 2,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 2,
+     "from": {
+      "x": 3,
+      "y": 9
+     },
+     "to": {
+      "x": 4,
+      "y": 9
+     }
+    },
+    {
+     "step": 3,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 3,
+     "from": {
+      "x": 4,
+      "y": 9
+     },
+     "to": {
+      "x": 5,
+      "y": 9
+     }
+    },
+    {
+     "step": 4,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 4,
+     "from": {
+      "x": 5,
+      "y": 9
+     },
+     "to": {
+      "x": 6,
+      "y": 9
+     }
+    },
+    {
+     "step": 5,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 5,
+     "from": {
+      "x": 6,
+      "y": 9
+     },
+     "to": {
+      "x": 7,
+      "y": 9
+     }
+    },
+    {
+     "step": 6,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 6,
+     "from": {
+      "x": 7,
+      "y": 9
+     },
+     "to": {
+      "x": 8,
+      "y": 9
+     }
+    },
+    {
+     "step": 7,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 7,
+     "from": {
+      "x": 8,
+      "y": 9
+     },
+     "to": {
+      "x": 9,
+      "y": 9
+     }
+    },
+    {
+     "step": 8,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 8,
+     "from": {
+      "x": 9,
+      "y": 9
+     },
+     "to": {
+      "x": 10,
+      "y": 9
+     }
+    },
+    {
+     "step": 9,
+     "action": "jump_right",
+     "desc": "低跳（上 1 格）",
+     "ops": 1,
+     "cum_ops": 9,
+     "from": {
+      "x": 10,
+      "y": 9
+     },
+     "to": {
+      "x": 11,
+      "y": 8
+     }
+    },
+    {
+     "step": 10,
+     "action": "step_down_right",
+     "desc": "下 1 格（进井）",
+     "ops": 1,
+     "cum_ops": 10,
+     "from": {
+      "x": 11,
+      "y": 8
+     },
+     "to": {
+      "x": 12,
+      "y": 9
+     }
+    }
+   ],
+   "final_ops": 10,
+   "par_reachable": true,
+   "mechanic_used_in_path": false,
+   "mechanic_forced": false,
+   "note": "同 L011：石块封住井口，无法下井顶击。",
+   "proposed_fix": "同 L011。若要让三态循环成为必经，需要“冰石推得更远才能当垫脚”的依赖链，会改变 par，需另行批准。"
+  },
+  {
+   "level_id": "L016",
+   "par_ops": 12,
+   "actions": [
+    {
+     "step": 1,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 1,
+     "from": {
+      "x": 2,
+      "y": 9
+     },
+     "to": {
+      "x": 3,
+      "y": 9
+     }
+    },
+    {
+     "step": 2,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 2,
+     "from": {
+      "x": 3,
+      "y": 9
+     },
+     "to": {
+      "x": 4,
+      "y": 9
+     }
+    },
+    {
+     "step": 3,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 3,
+     "from": {
+      "x": 4,
+      "y": 9
+     },
+     "to": {
+      "x": 5,
+      "y": 9
+     }
+    },
+    {
+     "step": 4,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 4,
+     "from": {
+      "x": 5,
+      "y": 9
+     },
+     "to": {
+      "x": 6,
+      "y": 9
+     }
+    },
+    {
+     "step": 5,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 5,
+     "from": {
+      "x": 6,
+      "y": 9
+     },
+     "to": {
+      "x": 7,
+      "y": 9
+     }
+    },
+    {
+     "step": 6,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 6,
+     "from": {
+      "x": 7,
+      "y": 9
+     },
+     "to": {
+      "x": 8,
+      "y": 9
+     }
+    },
+    {
+     "step": 7,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 7,
+     "from": {
+      "x": 8,
+      "y": 9
+     },
+     "to": {
+      "x": 9,
+      "y": 9
+     }
+    },
+    {
+     "step": 8,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 8,
+     "from": {
+      "x": 9,
+      "y": 9
+     },
+     "to": {
+      "x": 10,
+      "y": 9
+     }
+    },
+    {
+     "step": 9,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 9,
+     "from": {
+      "x": 10,
+      "y": 9
+     },
+     "to": {
+      "x": 11,
+      "y": 9
+     }
+    },
+    {
+     "step": 10,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 10,
+     "from": {
+      "x": 11,
+      "y": 9
+     },
+     "to": {
+      "x": 12,
+      "y": 9
+     }
+    },
+    {
+     "step": 11,
+     "action": "jump_right",
+     "desc": "低跳（上 1 格）",
+     "ops": 1,
+     "cum_ops": 11,
+     "from": {
+      "x": 12,
+      "y": 9
+     },
+     "to": {
+      "x": 13,
+      "y": 8
+     }
+    },
+    {
+     "step": 12,
+     "action": "step_down_right",
+     "desc": "下 1 格（进井）",
+     "ops": 1,
+     "cum_ops": 12,
+     "from": {
+      "x": 13,
+      "y": 8
+     },
+     "to": {
+      "x": 14,
+      "y": 9
+     }
+    }
+   ],
+   "final_ops": 12,
+   "par_reachable": true,
+   "mechanic_used_in_path": false,
+   "mechanic_forced": false,
+   "note": "同 L011。",
+   "proposed_fix": "同 L011。"
+  },
+  {
+   "level_id": "L017",
+   "par_ops": 13,
+   "actions": [
+    {
+     "step": 1,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 1,
+     "from": {
+      "x": 2,
+      "y": 9
+     },
+     "to": {
+      "x": 3,
+      "y": 9
+     }
+    },
+    {
+     "step": 2,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 2,
+     "from": {
+      "x": 3,
+      "y": 9
+     },
+     "to": {
+      "x": 4,
+      "y": 9
+     }
+    },
+    {
+     "step": 3,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 3,
+     "from": {
+      "x": 4,
+      "y": 9
+     },
+     "to": {
+      "x": 5,
+      "y": 9
+     }
+    },
+    {
+     "step": 4,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 4,
+     "from": {
+      "x": 5,
+      "y": 9
+     },
+     "to": {
+      "x": 6,
+      "y": 9
+     }
+    },
+    {
+     "step": 5,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 5,
+     "from": {
+      "x": 6,
+      "y": 9
+     },
+     "to": {
+      "x": 7,
+      "y": 9
+     }
+    },
+    {
+     "step": 6,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 6,
+     "from": {
+      "x": 7,
+      "y": 9
+     },
+     "to": {
+      "x": 8,
+      "y": 9
+     }
+    },
+    {
+     "step": 7,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 7,
+     "from": {
+      "x": 8,
+      "y": 9
+     },
+     "to": {
+      "x": 9,
+      "y": 9
+     }
+    },
+    {
+     "step": 8,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 8,
+     "from": {
+      "x": 9,
+      "y": 9
+     },
+     "to": {
+      "x": 10,
+      "y": 9
+     }
+    },
+    {
+     "step": 9,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 9,
+     "from": {
+      "x": 10,
+      "y": 9
+     },
+     "to": {
+      "x": 11,
+      "y": 9
+     }
+    },
+    {
+     "step": 10,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 10,
+     "from": {
+      "x": 11,
+      "y": 9
+     },
+     "to": {
+      "x": 12,
+      "y": 9
+     }
+    },
+    {
+     "step": 11,
+     "action": "walk_right",
+     "desc": "走 1 格",
+     "ops": 1,
+     "cum_ops": 11,
+     "from": {
+      "x": 12,
+      "y": 9
+     },
+     "to": {
+      "x": 13,
+      "y": 9
+     }
+    },
+    {
+     "step": 12,
+     "action": "jump_right",
+     "desc": "低跳（上 1 格）",
+     "ops": 1,
+     "cum_ops": 12,
+     "from": {
+      "x": 13,
+      "y": 9
+     },
+     "to": {
+      "x": 14,
+      "y": 8
+     }
+    },
+    {
+     "step": 13,
+     "action": "step_down_right",
+     "desc": "下 1 格（进井）",
+     "ops": 1,
+     "cum_ops": 13,
+     "from": {
+      "x": 14,
+      "y": 8
+     },
+     "to": {
+      "x": 15,
+      "y": 9
+     }
+    }
+   ],
+   "final_ops": 13,
+   "par_reachable": true,
+   "mechanic_used_in_path": false,
+   "mechanic_forced": false,
+   "note": "同 L011。",
+   "proposed_fix": "同 L011。"
+  }
+ ]
+}

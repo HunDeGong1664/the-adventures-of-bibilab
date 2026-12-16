@@ -103,7 +103,6 @@ console.log('PASS 20 levels load, switch, restart and undo');
 
 const summaries = [];
 for (const level of levels) {
-  if (level.id === 'L014') continue; // Explicit repeated-hit path below.
   const path = fixture.paths[level.id];
   assert.ok(Array.isArray(path), `${level.id}: missing replay path`);
   const game = new GameRules();
@@ -116,9 +115,6 @@ for (const level of levels) {
   }
   assert.equal(state.won, true, `${level.id}: fixed path did not reach exit at ${state.player.x},${state.player.y}`);
   const hits = state.hits;
-  if (['L011', 'L013', 'L016', 'L017'].includes(level.id)) {
-    assert.ok(hits >= 1, `${level.id}: expected at least one head hit`);
-  }
   if (level.id === 'L010') {
     assert.equal(state.stones.length, level.stones.length, 'L010 has no magnet entity');
     assert.equal(level.metadata.magneticPreview, true);
@@ -126,32 +122,10 @@ for (const level of levels) {
   summaries.push({ id: level.id, actions: path.length, parOps: level.parOps, hits, pushes: state.pushes });
 }
 
-// L014: enter the well, perform three consecutive material-only head hits,
-// then jump right to the air exit. The exit jump may add a fourth hit; the
-// requirement is specifically that the first three form the full cycle.
-{
-  const level = levels.find((item) => item.id === 'L014');
-  const game = new GameRules();
-  game.load(level);
-  let events = [];
-  for (let i = 0; i < 8; i++) events.push(...action(game, 'right'));
-  events.push(...action(game, 'enter-right'));
-  assert.equal(game.snapshot().player.x, 11);
-  const materials = [];
-  for (let i = 0; i < 3; i++) {
-    const beforeHits = game.snapshot().hits;
-    events.push(...action(game, 'jump'));
-    const state = game.snapshot();
-    assert.equal(state.hits, beforeHits + 1);
-    materials.push(state.stones[0].material);
-  }
-  assert.deepEqual(materials, ['ice', 'bounce', 'normal']);
-  events.push(...action(game, 'jump-right'));
-  assert.equal(game.snapshot().won, true, 'L014 exit after three-state cycle');
-  summaries.push({ id: 'L014', actions: 13, parOps: level.parOps, hits: game.snapshot().hits, pushes: 0, materials });
-}
-
-console.log('PASS 20 deterministic arrival paths; L011/L013/L016/L017 head-hit coverage and L014 three-state cycle');
+// Product solutions for L011/L014/L016/L017 intentionally contain no head
+// hit. Head-hit reachability is audited separately by verify:solutions; the
+// old side-entry/head-hit path is not valid evidence for those mechanics.
+console.log('PASS 20 deterministic arrival paths; no unsupported head-hit coverage claim');
 console.log('NOTE paths are reachability evidence, not product BFS shortest-op or par-equivalence claims.');
 for (const item of summaries) {
   console.log(`${item.id} par=${item.parOps} replayActions=${item.actions} hits=${item.hits} pushes=${item.pushes}${item.materials ? ` cycle=${item.materials.join('→')}` : ''}`);
