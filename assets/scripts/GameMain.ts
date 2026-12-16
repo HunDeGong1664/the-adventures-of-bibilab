@@ -233,9 +233,10 @@ export class GameMain extends Component {
     if (!level) return;
     const source = level.source === 'mechanism-sample' ? '机制样例·非原关复刻' : level.source;
     this.titleLabel.string = `${level.name}  ${this.levelIndex + 1}/${this.levels.length}`;
-    const pits = this.rules.requiredPitCount;
-    const filled = state.filledPits.length;
-    this.statusLabel.string = `${source}  坑位 ${filled}/${pits}  撤销 ${this.rules.undoDepth}  ${state.won ? '✔ 已完成，可点下一关' : ''}`;
+    const progress = level.source === 'product-data'
+      ? `par ${level.parOps ?? '-'}  走格 ${state.moves}  推 ${state.pushes}  顶 ${state.hits}`
+      : `${source}  坑位 ${state.filledPits.length}/${this.rules.requiredPitCount}`;
+    this.statusLabel.string = `${progress}  撤销 ${this.rules.undoDepth}  ${state.won ? '✔ 已完成，可点下一关' : ''}`;
     this.hintLabel.string = level.hints?.[0] ?? '←/→ 移动与按住推石 · 跳 · Z 撤销 · R 重来';
     this.hintLabel.color = state.won ? new Color(133, 238, 169, 255) : new Color(181, 198, 211, 255);
   }

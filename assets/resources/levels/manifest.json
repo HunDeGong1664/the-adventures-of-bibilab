@@ -1,30 +1,223 @@
 {
   "schemaVersion": 1,
-  "grid": { "width": 20, "height": 12 },
+  "grid": {
+    "width": 20,
+    "height": 12
+  },
   "sampleFile": "levels/samples",
   "formalFile": "levels/formal",
-  "notes": "正式 20 关由产品提供。以下仅为接入槽位，不是关卡设计；S1/S2 与磁石预览的最终分配以产品数据为准。当前可玩的三关是 mechanism-sample，不是旧版复刻。",
+  "productSource": "tools/product-data/levels-v0.5.json",
+  "productRuleset": "v0.5-grid-v1：移动 1 格=1 op；低跳（上 1 格 + 前进 1 格）=1 op；推石 1 格=1 op；顶击=1 op；冰石被推后滑行至阻挡；石块可叠；推向已占格且上方空=叠放",
+  "notes": "L001–L020 已接入。坐标由产品 left-top/y-down 映射为运行时 bottom-left/y-up；par、目标、limit_steps、石块与地形未改动。L010 magnet_preview 仅为背景标记，不创建磁石实体或交互。",
   "formalSlots": [
-    { "id": "S1-01", "world": "S1", "order": 1, "status": "waiting-for-level-data" },
-    { "id": "S1-02", "world": "S1", "order": 2, "status": "waiting-for-level-data" },
-    { "id": "S1-03", "world": "S1", "order": 3, "status": "waiting-for-level-data" },
-    { "id": "S1-04", "world": "S1", "order": 4, "status": "waiting-for-level-data" },
-    { "id": "S1-05", "world": "S1", "order": 5, "status": "waiting-for-level-data" },
-    { "id": "S1-06", "world": "S1", "order": 6, "status": "waiting-for-level-data" },
-    { "id": "S1-07", "world": "S1", "order": 7, "status": "waiting-for-level-data" },
-    { "id": "S1-08", "world": "S1", "order": 8, "status": "waiting-for-level-data" },
-    { "id": "S1-09", "world": "S1", "order": 9, "status": "waiting-for-level-data" },
-    { "id": "S1-10", "world": "S1", "order": 10, "status": "waiting-for-level-data" },
-    { "id": "S2-01", "world": "S2", "order": 11, "status": "waiting-for-level-data" },
-    { "id": "S2-02", "world": "S2", "order": 12, "status": "waiting-for-level-data" },
-    { "id": "S2-03", "world": "S2", "order": 13, "status": "waiting-for-level-data" },
-    { "id": "S2-04", "world": "S2", "order": 14, "status": "waiting-for-level-data" },
-    { "id": "S2-05", "world": "S2", "order": 15, "status": "waiting-for-level-data" },
-    { "id": "S2-06", "world": "S2", "order": 16, "status": "waiting-for-level-data" },
-    { "id": "S2-07", "world": "S2", "order": 17, "status": "waiting-for-level-data" },
-    { "id": "S2-08", "world": "S2", "order": 18, "status": "waiting-for-level-data" },
-    { "id": "S2-09", "world": "S2", "order": 19, "status": "waiting-for-level-data" },
-    { "id": "S2-10", "world": "S2", "order": 20, "status": "waiting-for-level-data" },
-    { "id": "magnet-preview", "world": "preview", "order": 21, "status": "waiting-for-level-data", "sourceFile": "levels/formal" }
+    {
+      "id": "L001",
+      "levelId": "L001",
+      "world": "S1",
+      "order": 1,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 4,
+      "magneticPreview": false
+    },
+    {
+      "id": "L002",
+      "levelId": "L002",
+      "world": "S1",
+      "order": 2,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 6,
+      "magneticPreview": false
+    },
+    {
+      "id": "L003",
+      "levelId": "L003",
+      "world": "S1",
+      "order": 3,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 7,
+      "magneticPreview": false
+    },
+    {
+      "id": "L004",
+      "levelId": "L004",
+      "world": "S1",
+      "order": 4,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 8,
+      "magneticPreview": false
+    },
+    {
+      "id": "L005",
+      "levelId": "L005",
+      "world": "S1",
+      "order": 5,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 9,
+      "magneticPreview": false
+    },
+    {
+      "id": "L006",
+      "levelId": "L006",
+      "world": "S1",
+      "order": 6,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 10,
+      "magneticPreview": false
+    },
+    {
+      "id": "L007",
+      "levelId": "L007",
+      "world": "S1",
+      "order": 7,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 11,
+      "magneticPreview": false
+    },
+    {
+      "id": "L008",
+      "levelId": "L008",
+      "world": "S1",
+      "order": 8,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 6,
+      "magneticPreview": false
+    },
+    {
+      "id": "L009",
+      "levelId": "L009",
+      "world": "S1",
+      "order": 9,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 12,
+      "magneticPreview": false
+    },
+    {
+      "id": "L010",
+      "levelId": "L010",
+      "world": "S1",
+      "order": 10,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 10,
+      "magneticPreview": true
+    },
+    {
+      "id": "L011",
+      "levelId": "L011",
+      "world": "S2",
+      "order": 11,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 6,
+      "magneticPreview": false
+    },
+    {
+      "id": "L012",
+      "levelId": "L012",
+      "world": "S2",
+      "order": 12,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 8,
+      "magneticPreview": false
+    },
+    {
+      "id": "L013",
+      "levelId": "L013",
+      "world": "S2",
+      "order": 13,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 10,
+      "magneticPreview": false
+    },
+    {
+      "id": "L014",
+      "levelId": "L014",
+      "world": "S2",
+      "order": 14,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 10,
+      "magneticPreview": false
+    },
+    {
+      "id": "L015",
+      "levelId": "L015",
+      "world": "S2",
+      "order": 15,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 11,
+      "magneticPreview": false
+    },
+    {
+      "id": "L016",
+      "levelId": "L016",
+      "world": "S2",
+      "order": 16,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 12,
+      "magneticPreview": false
+    },
+    {
+      "id": "L017",
+      "levelId": "L017",
+      "world": "S2",
+      "order": 17,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 13,
+      "magneticPreview": false
+    },
+    {
+      "id": "L018",
+      "levelId": "L018",
+      "world": "S2",
+      "order": 18,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 7,
+      "magneticPreview": false
+    },
+    {
+      "id": "L019",
+      "levelId": "L019",
+      "world": "S2",
+      "order": 19,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 14,
+      "magneticPreview": false
+    },
+    {
+      "id": "L020",
+      "levelId": "L020",
+      "world": "S2",
+      "order": 20,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "parOps": 16,
+      "magneticPreview": false
+    },
+    {
+      "id": "magnet-preview",
+      "levelId": "L010",
+      "world": "preview",
+      "order": 21,
+      "status": "ready",
+      "sourceFile": "levels/formal",
+      "backgroundOnly": true
+    }
   ]
 }

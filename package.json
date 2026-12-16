@@ -10,10 +10,11 @@
     "test:rules": "node tools/run-rule-tests.mjs",
     "typecheck": "tsc -p tsconfig.rules.json --noEmit",
     "check:levels": "node tools/check-levels.mjs",
+    "verify:formal": "node tools/verify-formal-levels.mjs",
     "check:scene": "node tools/check-scene.mjs",
     "typecheck:cocos": "tsc -p tsconfig.cocos-check.json --noEmit",
     "check:wechat-budget": "node tools/check-wechat-budget.mjs",
-    "verify": "npm run check:levels && npm run check:scene && npm run typecheck && npm run typecheck:cocos && npm run test:rules"
+    "verify": "npm run check:levels && npm run verify:formal && npm run check:scene && npm run typecheck && npm run typecheck:cocos && npm run test:rules"
   },
   "devDependencies": {
     "@cocos/creator-types": "3.8.8",

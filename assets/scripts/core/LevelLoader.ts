@@ -187,12 +187,26 @@ export function normalizeLevel(input: unknown): LevelData {
     if (type === 'ground' || type === 'wall') {
       throw new LevelValidationError(id, `${label} overlaps ${type} at ${cellKey(point.x, point.y)}`);
     }
-    if (stoneCells.has(cellKey(point.x, point.y))) {
-      throw new LevelValidationError(id, `${label} overlaps a stone`);
+    // Product v0.5 permits a stone to occupy an air exit initially; the exit
+    // becomes reachable after the stone is pushed/hit away. Player overlap is
+    // always invalid. Do not relocate either point to make validation pass.
+    if (label === 'player' && stoneCells.has(cellKey(point.x, point.y))) {
+      throw new LevelValidationError(id, 'player overlaps a stone');
     }
   }
   if (tiles[tileIndex(exit.x, exit.y)] !== 'exit') {
     tiles[tileIndex(exit.x, exit.y)] = 'exit';
+  }
+
+  if (input.parOps !== undefined && (!Number.isInteger(input.parOps) || (input.parOps as number) < 0)) {
+    throw new LevelValidationError(id, 'parOps must be a non-negative integer');
+  }
+  if (input.limitSteps !== undefined && input.limitSteps !== null
+    && (!Number.isInteger(input.limitSteps) || (input.limitSteps as number) < 0)) {
+    throw new LevelValidationError(id, 'limitSteps must be null or a non-negative integer');
+  }
+  if (input.targetType !== undefined && typeof input.targetType !== 'string') {
+    throw new LevelValidationError(id, 'targetType must be a string');
   }
 
   const hints = input.hints;
@@ -222,6 +236,9 @@ export function normalizeLevel(input: unknown): LevelData {
       type: (isObject(input.objective) ? input.objective.type as import('./LevelTypes').ObjectiveType | undefined : undefined)
         ?? 'fill-pits-and-exit',
     },
+    parOps: input.parOps as number | undefined,
+    limitSteps: input.limitSteps as number | null | undefined,
+    targetType: input.targetType as string | undefined,
     hints: hints as string[] | undefined,
     metadata: input.metadata as LevelData['metadata'],
   };

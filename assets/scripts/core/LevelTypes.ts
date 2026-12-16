@@ -38,6 +38,12 @@ export interface LevelData {
   exit?: { x: number; y: number };
   stones: StoneSpawn[];
   objective?: LevelObjective;
+  /** Product par_ops; never recomputed by the engine. */
+  parOps?: number;
+  /** Product limit_steps; null/undefined means unlimited. */
+  limitSteps?: number | null;
+  /** Original product target_type, retained for audits. */
+  targetType?: string;
   hints?: string[];
   metadata?: {
     world?: 'S1' | 'S2';
@@ -59,6 +65,10 @@ export interface LevelManifestEntry {
   order: number;
   status: 'waiting-for-level-data' | 'sample-ready' | 'ready';
   sourceFile?: string;
+  levelId?: string;
+  parOps?: number;
+  magneticPreview?: boolean;
+  backgroundOnly?: boolean;
 }
 
 export interface LevelManifest {

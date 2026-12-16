@@ -2,11 +2,15 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/HunDeGong1664/the-adventures-of-bibilab/levels/level.schema.json",
   "title": "小石灵 v0.5 level file",
-  "description": "20×12 grid. x increases right, y increases up. rows are top-to-bottom (row 0 = y=11). P/E/S/I/B may be used in rows; explicit player/exit/stones are recommended for product data. Formal 20 levels are intentionally not supplied by engineering.",
+  "description": "20×12 grid. x increases right, y increases up. rows are top-to-bottom (row 0 = y=11). P/E/S/I/B may be used in rows; explicit player/exit/stones are recommended for product data. formal.json contains the mapped product L001–L020; samples.json retains three mechanism samples.",
   "type": "object",
   "required": ["schemaVersion", "levels"],
   "properties": {
     "schemaVersion": { "const": 1 },
+    "productMeta": {
+      "type": "object",
+      "description": "Original product meta preserved for traceability; not used to alter gameplay."
+    },
     "levels": {
       "type": "array",
       "items": { "$ref": "#/$defs/level" }
@@ -85,6 +89,20 @@
               }
             ]
           }
+        },
+        "parOps": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Product par_ops, preserved verbatim. Not modified by engineering."
+        },
+        "limitSteps": {
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "description": "Product limit_steps; null means unlimited."
+        },
+        "targetType": {
+          "type": "string",
+          "description": "Original target_type, e.g. T1 到达."
         },
         "objective": {
           "type": "object",

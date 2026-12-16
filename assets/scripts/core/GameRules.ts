@@ -295,6 +295,21 @@ export class GameRules {
     const targetX = player.x + dir;
     const stone = this.stoneAt(targetX, player.y);
 
+    // Product v0.5 well entry: a stone may occupy the cell above the shaft,
+    // while the player steps diagonally down into the empty cell beneath it.
+    // This must take precedence over push contact; the stone stays overhead.
+    if (stone && !this.supports(targetX, player.y - 1, stone.id)
+      && this.canOccupy(targetX, player.y - 1)
+      && this.supports(targetX, player.y - 2)) {
+      this.beginCheckpoint();
+      this.movePlayer(targetX, player.y - 1);
+      this.push.lastStepMs = 0;
+      this.state.moves++;
+      this.emit('step', player.x, player.y, { text: 'enter-well' });
+      this.commitCheckpoint();
+      return;
+    }
+
     if (!stone) {
       const sameWalk = this.push.direction === dir && this.push.stoneId === null;
       if (!sameWalk) {
@@ -449,7 +464,10 @@ export class GameRules {
 
     if (!boosted) {
       const hit = this.checkHeadHit();
-      if (hit?.material === 'bounce') {
+      // The three original mechanism samples use the earlier assisted
+      // head-hit bounce. Product v0.5 uses material-only head hits so L014 can
+      // perform three consecutive hits; landing on a bounce stone still jumps.
+      if (this.level.source !== 'product-data' && hit?.material === 'bounce') {
         boosted = true;
         if (dir === 0) dir = player.facing;
         player.jumpDurationMs = FEEL.bounceJumpDurationMs;
@@ -469,12 +487,17 @@ export class GameRules {
       // Prefer the nearest raised ledge for normal jumps. High jumps search
       // farther and higher. This keeps a stone step from being skipped in
       // favor of flat ground behind it.
-      const distances = boosted ? [4, 3, 2, 1] : [1, 2];
+      // Product v0.5 low jump is one forward cell and at most one up. The
+      // previous two-cell assisted jump remains available to bounce high jumps.
+      const normalDistances = this.level.source === 'product-data' ? [1] : [1, 2];
+      const distances = boosted ? [4, 3, 2, 1] : normalDistances;
       for (const distance of distances) {
         const targetX = player.x + dir * distance;
         for (let rise = boosted ? maxRise : 1; rise >= 0; rise--) {
           const candidateY = player.y + rise;
-          const supported = this.supports(targetX, candidateY - 1);
+          const isArrivalExit = this.level.objective?.type === 'exit-only'
+            && targetX === this.level.exit?.x && candidateY === this.level.exit?.y;
+          const supported = isArrivalExit || this.supports(targetX, candidateY - 1);
           if (this.canOccupy(targetX, candidateY) && supported) {
             landingX = targetX;
             landingY = candidateY;
@@ -497,11 +520,11 @@ export class GameRules {
     if (!stone) return undefined;
     const oldMaterial = stone.material;
     stone.material = nextMaterial(oldMaterial);
-    stone.awake = true;
+    // Head-hit is a material action, not a push/support-change action. Product
+    // v0.5 well stones must stay overhead for repeated hits (notably L014).
     this.state.hits++;
     this.emit('hit', stone.x, stone.y, { stoneId: stone.id, material: stone.material });
     this.emit('material', stone.x, stone.y, { stoneId: stone.id, material: stone.material });
-    this.applyGravityToStone(stone, false);
     return stone;
   }
 
@@ -647,7 +670,10 @@ export class GameRules {
   private checkWin(emit: boolean): boolean {
     const objective = this.level.objective?.type ?? 'fill-pits-and-exit';
     const exit = this.level.exit!;
-    const atExit = this.state.player.x === exit.x && this.state.player.y === exit.y && !this.state.player.airborne;
+    const arrivalExit = objective === 'exit-only'
+      && this.state.player.x === exit.x && this.state.player.y === exit.y;
+    const atExit = arrivalExit
+      || (this.state.player.x === exit.x && this.state.player.y === exit.y && !this.state.player.airborne);
     const pits = this.level.grid!.reduce((keys, tile, index) => {
       if (tile === 'pit') {
         const x = index % 20;

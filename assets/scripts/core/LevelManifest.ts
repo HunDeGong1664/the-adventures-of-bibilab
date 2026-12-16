@@ -15,7 +15,11 @@ export function validateManifest(input: unknown): LevelManifest {
   const ids = new Set<string>();
   for (const slot of manifest.formalSlots) {
     if (!slot.id || ids.has(slot.id)) throw new Error(`invalid/duplicate manifest id: ${slot.id}`);
+    if (slot.world !== 'preview' && slot.levelId && ids.has(slot.levelId)) {
+      throw new Error(`duplicate formal levelId: ${slot.levelId}`);
+    }
     ids.add(slot.id);
+    if (slot.world !== 'preview' && slot.levelId) ids.add(slot.levelId);
     if (!['waiting-for-level-data', 'sample-ready', 'ready'].includes(slot.status)) {
       throw new Error(`invalid manifest status for ${slot.id}`);
     }

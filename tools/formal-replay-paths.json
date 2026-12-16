@@ -1,0 +1,24 @@
+{
+  "note": "Deterministic reachability smoke paths for the current Cocos rules. These are not claimed to be product BFS shortest solutions or par-equivalent. L014 is covered by a separate explicit three-hit script because repeated well jumps need fixed timing.",
+  "paths": {
+    "L001": ["right", "jump-right", "right", "right"],
+    "L002": ["right", "right", "right", "right", "jump-right", "jump-right"],
+    "L003": ["right", "right", "right", "right", "right", "jump-right", "jump-right"],
+    "L004": ["right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
+    "L005": ["right", "right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
+    "L006": ["right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
+    "L007": ["right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "right", "jump-right"],
+    "L008": ["right", "right", "right", "jump-right", "right", "right"],
+    "L009": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
+    "L010": ["right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
+    "L011": ["right", "right", "right", "right", "right", "left", "jump-left", "jump-right"],
+    "L012": ["right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
+    "L013": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "left", "jump-left", "jump-left", "jump-right", "right", "right", "left"],
+    "L015": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
+    "L016": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "left", "jump-left", "jump-right"],
+    "L017": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "left", "jump-left", "jump-right"],
+    "L018": ["right", "right", "right", "right", "jump-right", "right", "right"],
+    "L019": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
+    "L020": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "jump-right"]
+  }
+}

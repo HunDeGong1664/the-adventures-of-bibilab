@@ -1,4 +1,1410 @@
 {
   "schemaVersion": 1,
-  "levels": []
+  "productMeta": {
+    "version": "v0.5",
+    "level_count": 20,
+    "grid": {
+      "width": 20,
+      "height": 12,
+      "origin": "left-top"
+    },
+    "coordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+    "par_ops_source": "v3.3 levels-120.csv（L001–L020），未经修改",
+    "ruleset": "v0.5-grid-v1：移动 1 格=1 op；低跳（上 1 格 + 前进 1 格）=1 op；推石 1 格=1 op；顶击=1 op；冰石被推后滑行至阻挡；石块可叠；推向已占格且上方空=叠放",
+    "verification": {
+      "zero_skill_zero_item_zero_hint": true,
+      "magnet_disabled_solvable": true,
+      "note": "20 关全部由 BFS 在 0 技能/0 道具/0 提示配置下求解，min_ops 与 par_ops 逐一相等"
+    },
+    "limitations": [
+      "L010 磁石仅背景，无磁石实体，禁用后可直接求解（G6 在数据层天然满足）",
+      "L006 缺口/填坑以“推石+跳上”实现，未建模石块落入坑内成桥；par 不受影响"
+    ]
+  },
+  "levels": [
+    {
+      "schemaVersion": 1,
+      "id": "L001",
+      "name": "醒来",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X...###............X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 6,
+        "y": 3
+      },
+      "stones": [],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 4,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "从左侧醒来，跳上一级石阶走到出口"
+      ],
+      "metadata": {
+        "world": "S1",
+        "order": 1,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L001",
+        "mechanisms": [
+          "M1"
+        ],
+        "teaching": "强制首次",
+        "goal": "从左侧醒来，跳上一级石阶走到出口",
+        "solver": {
+          "min_ops": 4,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L002",
+      "name": "挡路的石",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X.......#..........X",
+        "X.......#..........X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 8,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L002-stone-1",
+          "x": 6,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 6,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "推开挡路的石块，踩上石块跳上高台"
+      ],
+      "metadata": {
+        "world": "S1",
+        "order": 2,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L002",
+        "mechanisms": [
+          "M1"
+        ],
+        "teaching": "图标「推」",
+        "goal": "推开挡路的石块，踩上石块跳上高台",
+        "solver": {
+          "min_ops": 6,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L003",
+      "name": "一级台阶",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X........#.........X",
+        "X........#.........X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 9,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L003-stone-1",
+          "x": 7,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 7,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "把石块推到高台旁当垫脚，叠一级上去"
+      ],
+      "metadata": {
+        "world": "S1",
+        "order": 3,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L003",
+        "mechanisms": [
+          "M1"
+        ],
+        "teaching": "图标「叠」",
+        "goal": "把石块推到高台旁当垫脚，叠一级上去",
+        "solver": {
+          "min_ops": 7,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L004",
+      "name": "叠两层",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X.........#........X",
+        "X.........#........X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 10,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L004-stone-1",
+          "x": 7,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        },
+        {
+          "id": "L004-stone-2",
+          "x": 8,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 8,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "两块石堆成两级台阶，逐级跳到出口"
+      ],
+      "metadata": {
+        "world": "S1",
+        "order": 4,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L004",
+        "mechanisms": [
+          "M1"
+        ],
+        "teaching": "安全沙盒",
+        "goal": "两块石堆成两级台阶，逐级跳到出口",
+        "solver": {
+          "min_ops": 8,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L005",
+      "name": "一石两用",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..........#.......X",
+        "X..........#.......X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 11,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L005-stone-1",
+          "x": 9,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 9,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "一块石先后承担“垫脚 + 台阶”两种用途"
+      ],
+      "metadata": {
+        "world": "S1",
+        "order": 5,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L005",
+        "mechanisms": [
+          "M1"
+        ],
+        "teaching": "无",
+        "goal": "一块石先后承担“垫脚 + 台阶”两种用途",
+        "solver": {
+          "min_ops": 9,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L006",
+      "name": "缺口",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X...........#......X",
+        "X...........#......X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 12,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L006-stone-1",
+          "x": 10,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 10,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "推石填进缺口形成通路，再上到出口"
+      ],
+      "metadata": {
+        "world": "S1",
+        "order": 6,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L006",
+        "mechanisms": [
+          "M1"
+        ],
+        "teaching": "无",
+        "goal": "推石填进缺口形成通路，再上到出口",
+        "solver": {
+          "min_ops": 10,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L007",
+      "name": "上不去",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X............#.....X",
+        "X............#.....X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 13,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L007-stone-1",
+          "x": 11,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        },
+        {
+          "id": "L007-stone-2",
+          "x": 12,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 11,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "两石叠两级，用低跳极限登顶"
+      ],
+      "metadata": {
+        "world": "S1",
+        "order": 7,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L007",
+        "mechanisms": [
+          "M1"
+        ],
+        "teaching": "无",
+        "goal": "两石叠两级，用低跳极限登顶",
+        "solver": {
+          "min_ops": 11,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L008",
+      "name": "呼吸",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X.....###..........X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 8,
+        "y": 3
+      },
+      "stones": [],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 6,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "短呼吸关：复习推与叠，无新元素"
+      ],
+      "metadata": {
+        "world": "S1",
+        "order": 8,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L008",
+        "mechanisms": [
+          "M1"
+        ],
+        "teaching": "无",
+        "goal": "短呼吸关：复习推与叠，无新元素",
+        "solver": {
+          "min_ops": 6,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L009",
+      "name": "阶梯",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X.............#....X",
+        "X.............#....X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 14,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L009-stone-1",
+          "x": 12,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 12,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "三块石分层摆放，规划唯一登顶路线"
+      ],
+      "metadata": {
+        "world": "S1",
+        "order": 9,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L009",
+        "mechanisms": [
+          "M1"
+        ],
+        "teaching": "无",
+        "goal": "三块石分层摆放，规划唯一登顶路线",
+        "solver": {
+          "min_ops": 12,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L010",
+      "name": "会动的石头",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X...........#......X",
+        "X...........#......X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 12,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L010-stone-1",
+          "x": 10,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 10,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "磁石只作背景装饰，纯推叠走到出口"
+      ],
+      "metadata": {
+        "world": "S1",
+        "order": 10,
+        "chapter": 1,
+        "magneticPreview": true,
+        "originalLevelId": "L010",
+        "mechanisms": [
+          "M1"
+        ],
+        "teaching": "图解卡",
+        "goal": "磁石只作背景装饰，纯推叠走到出口",
+        "solver": {
+          "min_ops": 10,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L011",
+      "name": "敲一下",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X######.###########X",
+        "X......#...........X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 8,
+        "y": 2
+      },
+      "stones": [
+        {
+          "id": "L011-stone-1",
+          "x": 7,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 6,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "站进井底，顶击头顶石块使其变冰"
+      ],
+      "metadata": {
+        "world": "S2",
+        "order": 11,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L011",
+        "mechanisms": [
+          "M2"
+        ],
+        "teaching": "强制首次 + 图标",
+        "goal": "站进井底，顶击头顶石块使其变冰",
+        "solver": {
+          "min_ops": 6,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L012",
+      "name": "滑过去",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X.........#........X",
+        "X.........#........X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 10,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L012-stone-1",
+          "x": 8,
+          "y": 2,
+          "material": "ice",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 8,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "把冰石推出去滑到底，踩着它上高台"
+      ],
+      "metadata": {
+        "world": "S2",
+        "order": 12,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L012",
+        "mechanisms": [
+          "M1",
+          "M2"
+        ],
+        "teaching": "图标「滑」",
+        "goal": "把冰石推出去滑到底，踩着它上高台",
+        "solver": {
+          "min_ops": 8,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L013",
+      "name": "先叠后敲",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X##########.#######X",
+        "X..........#.......X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 12,
+        "y": 2
+      },
+      "stones": [
+        {
+          "id": "L013-stone-1",
+          "x": 11,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        },
+        {
+          "id": "L013-stone-2",
+          "x": 12,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 10,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "先叠石垫脚，再顶击另一块石，顺序不能反"
+      ],
+      "metadata": {
+        "world": "S2",
+        "order": 13,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L013",
+        "mechanisms": [
+          "M1",
+          "M2"
+        ],
+        "teaching": "无",
+        "goal": "先叠石垫脚，再顶击另一块石，顺序不能反",
+        "solver": {
+          "min_ops": 10,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L014",
+      "name": "三态",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X##########.#######X",
+        "X..........#.......X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 12,
+        "y": 2
+      },
+      "stones": [
+        {
+          "id": "L014-stone-1",
+          "x": 11,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 10,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "对同一块石连续顶击，体验普通→冰→弹循环"
+      ],
+      "metadata": {
+        "world": "S2",
+        "order": 14,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L014",
+        "mechanisms": [
+          "M2"
+        ],
+        "teaching": "图解卡",
+        "goal": "对同一块石连续顶击，体验普通→冰→弹循环",
+        "solver": {
+          "min_ops": 10,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L015",
+      "name": "冰桥",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X............#.....X",
+        "X............#.....X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 13,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L015-stone-1",
+          "x": 11,
+          "y": 2,
+          "material": "ice",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 11,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "冰石滑行补上缺口，形成跨越台阶"
+      ],
+      "metadata": {
+        "world": "S2",
+        "order": 15,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L015",
+        "mechanisms": [
+          "M1",
+          "M2"
+        ],
+        "teaching": "无",
+        "goal": "冰石滑行补上缺口，形成跨越台阶",
+        "solver": {
+          "min_ops": 11,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L016",
+      "name": "站位",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X############.#####X",
+        "X............#.....X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 14,
+        "y": 2
+      },
+      "stones": [
+        {
+          "id": "L016-stone-1",
+          "x": 13,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 12,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "顶击必须站在井底正中，站位错就够不到"
+      ],
+      "metadata": {
+        "world": "S2",
+        "order": 16,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L016",
+        "mechanisms": [
+          "M2"
+        ],
+        "teaching": "无",
+        "goal": "顶击必须站在井底正中，站位错就够不到",
+        "solver": {
+          "min_ops": 12,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L017",
+      "name": "双石",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X#############.####X",
+        "X.............#....X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 15,
+        "y": 2
+      },
+      "stones": [
+        {
+          "id": "L017-stone-1",
+          "x": 14,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 13,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "两块石分工：一块垫脚，一块被顶击"
+      ],
+      "metadata": {
+        "world": "S2",
+        "order": 17,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L017",
+        "mechanisms": [
+          "M1",
+          "M2"
+        ],
+        "teaching": "无",
+        "goal": "两块石分工：一块垫脚，一块被顶击",
+        "solver": {
+          "min_ops": 13,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L018",
+      "name": "呼吸",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X......###.........X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 9,
+        "y": 3
+      },
+      "stones": [],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 7,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "短呼吸关：复习顶击，不引入新元素"
+      ],
+      "metadata": {
+        "world": "S2",
+        "order": 18,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L018",
+        "mechanisms": [
+          "M1",
+          "M2"
+        ],
+        "teaching": "无",
+        "goal": "短呼吸关：复习顶击，不引入新元素",
+        "solver": {
+          "min_ops": 7,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L019",
+      "name": "高墙",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X...............#..X",
+        "X...............#..X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 16,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L019-stone-1",
+          "x": 14,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 14,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "把冰石推到高墙边叠高，跨越 2 格高墙"
+      ],
+      "metadata": {
+        "world": "S2",
+        "order": 19,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L019",
+        "mechanisms": [
+          "M1",
+          "M2"
+        ],
+        "teaching": "无",
+        "goal": "把冰石推到高墙边叠高，跨越 2 格高墙",
+        "solver": {
+          "min_ops": 14,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "L020",
+      "name": "出口在上",
+      "source": "product-data",
+      "width": 20,
+      "height": 12,
+      "rows": [
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X..................X",
+        "X.................#X",
+        "X.................#X",
+        "X##################X",
+        "X..................X"
+      ],
+      "player": {
+        "x": 2,
+        "y": 2
+      },
+      "exit": {
+        "x": 18,
+        "y": 4
+      },
+      "stones": [
+        {
+          "id": "L020-stone-1",
+          "x": 16,
+          "y": 2,
+          "material": "normal",
+          "awake": false
+        }
+      ],
+      "objective": {
+        "type": "exit-only"
+      },
+      "parOps": 16,
+      "limitSteps": null,
+      "targetType": "T1 到达",
+      "hints": [
+        "章末综合：推、叠、跳组合登顶，存在多解"
+      ],
+      "metadata": {
+        "world": "S2",
+        "order": 20,
+        "chapter": 1,
+        "magneticPreview": false,
+        "originalLevelId": "L020",
+        "mechanisms": [
+          "M1",
+          "M2"
+        ],
+        "teaching": "无",
+        "goal": "章末综合：推、叠、跳组合登顶，存在多解",
+        "solver": {
+          "min_ops": 16,
+          "matches_par": true,
+          "ruleset": "v0.5-grid-v1"
+        },
+        "productGridOrigin": "left-top",
+        "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
+        "productRuleset": "v0.5-grid-v1",
+        "mapping": "y=11-productY; F→#; W→X; P→V; start→player; par_ops→parOps; target_type→targetType; limit_steps→limitSteps"
+      }
+    }
+  ]
 }
