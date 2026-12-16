@@ -11,6 +11,9 @@ const { FIXED_STEP_MS } = require('../.tmp/rules/core/LevelTypes.js');
 
 const source = await readFile(new URL('../assets/resources/levels/samples.json', import.meta.url), 'utf8');
 const levels = normalizeLevelFile(JSON.parse(source), 'samples.json');
+const formalSource = await readFile(new URL('../assets/resources/levels/formal.json', import.meta.url), 'utf8');
+const formalLevels = normalizeLevelFile(JSON.parse(formalSource), 'formal.json');
+const productSolutions = JSON.parse(await readFile(new URL('./product-data/solutions-5.json', import.meta.url), 'utf8'));
 const byId = Object.fromEntries(levels.map((level) => [level.id, level]));
 const idle = { left: false, right: false };
 
@@ -290,6 +293,71 @@ test('sample 3 completes: ice fills pit then stone steps reach exit', () => {
   assert.equal(game.snapshot().won, true);
   game.undo();
   assert.equal(game.snapshot().won, false);
+});
+
+test('L013 product 10-step solution: push/stack wins over well entry and final push wins', () => {
+  const solution = productSolutions.levels.find((level) => level.level_id === 'L013');
+  const level = formalLevels.find((item) => item.id === 'L013');
+  assert.ok(solution && level);
+  assert.equal(solution.actions.length, 10);
+  assert.equal(solution.final_ops, 10);
+  assert.equal(level.parOps, 10);
+  const game = new GameRules();
+  game.load(level);
+  const right = { left: false, right: true };
+  const productPoint = (point) => ({ x: point.x, y: 11 - point.y });
+  const settle = () => advance(game, 95, idle);
+  const runAction = (action) => {
+    const before = game.snapshot();
+    const input = action.action.includes('left')
+      ? { left: true, right: false }
+      : right;
+    if (action.action.startsWith('jump')) {
+      game.jump();
+      let wasAirborne = false;
+      for (let i = 0; i < 60; i++) {
+        advance(game, FIXED_STEP_MS, input);
+        const state = game.snapshot();
+        if (wasAirborne && !state.player.airborne) break;
+        wasAirborne ||= state.player.airborne;
+      }
+    } else {
+      for (let i = 0; i < 18; i++) {
+        advance(game, FIXED_STEP_MS, input);
+        const state = game.snapshot();
+        if (state.player.x !== before.player.x || state.player.y !== before.player.y
+          || state.pushes !== before.pushes || state.won) break;
+      }
+    }
+    settle();
+  };
+
+  for (const action of solution.actions.slice(0, 8)) runAction(action);
+  let state = game.snapshot();
+  assert.deepEqual([state.player.x, state.player.y], [10, 2], 'step 8 start');
+
+  runAction(solution.actions[8]);
+  state = game.snapshot();
+  const step9To = productPoint(solution.actions[8].to);
+  assert.deepEqual([state.player.x, state.player.y], [step9To.x, step9To.y], 'step 9 player stays at vacated well mouth');
+  assert.equal(state.pushes, 1);
+  assert.equal(state.moves, 8);
+  assert.equal(state.stones.length, 2);
+  const movedStone = state.stones.find((item) => item.id === 'L013-stone-1');
+  const stackedStone = state.stones.find((item) => item.id === 'L013-stone-2');
+  assert.deepEqual([movedStone.x, movedStone.y], [12, 3], 'pushed stone mounts the second stone');
+  assert.deepEqual([stackedStone.x, stackedStone.y], [12, 2]);
+  assert.equal(state.player.y, 2, 'no passive player fall before step 10');
+
+  runAction(solution.actions[9]);
+  state = game.snapshot();
+  const step10To = productPoint(solution.actions[9].to);
+  assert.deepEqual([state.player.x, state.player.y], [step10To.x, step10To.y], 'step 10 player coordinate');
+  assert.equal(state.pushes, 2);
+  assert.equal(state.won, true, 'L013 completes after all 10 product actions');
+  assert.deepEqual([state.player.x, state.player.y], [level.exit.x, level.exit.y]);
+  const finalStone = state.stones.find((item) => item.id === 'L013-stone-2');
+  assert.deepEqual([finalStone.x, finalStone.y], [13, 2]);
 });
 
 test('restart and unlimited undo depth work', () => {

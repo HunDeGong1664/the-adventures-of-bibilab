@@ -13,7 +13,7 @@
     "L010": ["right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
     "L011": ["right", "right", "right", "right", "jump-right", "right"],
     "L012": ["right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
-    "L013": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "left", "jump-left", "jump-left", "jump-right", "right", "right", "left"],
+    "L013": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "right"],
     "L014": ["right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "right"],
     "L015": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
     "L016": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "right"],

@@ -237,16 +237,20 @@ for (const id of ['L011', 'L014', 'L016', 'L017']) {
   assert.equal(result.sealedWell, true, `${id}: expected product geometry audit`);
   assert.equal(result.cocosHits, 0, `${id}: product path must not fabricate head-hit coverage`);
 }
-assert.equal(byId.L013.cocosCompleted, false, 'L013: current well-entry precedence is known to intercept push_stack_right');
-assert.equal(byId.L013.divergence.step, 9);
-assert.equal(byId.L013.divergence.action, 'push_stack_right');
-assert.equal(byId.L013.divergence.reason, 'engine-result-differs');
-assert.equal(byId.L013.divergence.moveDelta, 1);
-assert.equal(byId.L013.divergence.pushDelta, 0);
+assert.equal(byId.L013.cocosCompleted, true, 'L013: full 10-action product sequence must complete');
+assert.equal(byId.L013.acceptedOps, 10);
+assert.equal(byId.L013.divergence, null);
+assert.equal(byId.L013.actionRows[8].action, 'push_stack_right');
+assert.equal(byId.L013.actionRows[8].pushDelta, 1);
+assert.equal(byId.L013.actionRows[8].matches, true);
+assert.equal(byId.L013.actionRows[9].action, 'push_right');
+assert.equal(byId.L013.actionRows[9].pushDelta, 1);
+assert.equal(byId.L013.actionRows[9].matches, true);
 
-// Separate engine probe: the current side-entry condition lets the player
-// descend beneath the sealing stone and hit it from below. That is NOT product
-// mechanic reachability; it demonstrates the remaining rule/geometry mismatch.
+// Regression probe: at a pushable sealing stone, push/stack priority must
+// prevent the old side-entry interception. This is not product head-hit
+// coverage: the supplied par routes contain no hits and the authored geometry
+// still needs a product decision for the teaching objectives.
 const headHitProbes = [];
 for (const id of ['L011', 'L014', 'L016', 'L017']) {
   const solution = solutions.levels.find((item) => item.level_id === id);
@@ -269,14 +273,15 @@ for (const id of ['L011', 'L014', 'L016', 'L017']) {
     events = [...events, ...settle(game)];
     return events;
   };
-  // Walk through the prefix before the product's penultimate jump. From the
-  // stone's left side, deliberately add a non-product directional input to
-  // exercise Cocos's extra enter-well branch, then jump in place.
+  // Walk to the adjacent stone, then add one deliberate right press outside
+  // the product sequence. A viable push must win over enter-well.
   for (const action of solution.actions.slice(0, -2)) runDirectional(action);
   const beforeEntry = game.snapshot();
-  const entryEvents = runDirectional({ action: 'walk_right' });
+  const beforePushes = beforeEntry.pushes;
+  const entryEvents = runDirectional({ action: 'walk_right' }, true);
   const afterEntry = game.snapshot();
-  const entered = beforeEntry.player.x !== afterEntry.player.x && beforeEntry.player.y !== afterEntry.player.y;
+  const pushed = afterEntry.pushes === beforePushes + 1;
+  const enteredWell = entryEvents.some((event) => event.text === 'enter-well');
   const beforeHits = afterEntry.hits;
   game.jump();
   let wasAirborne = false;
@@ -290,20 +295,20 @@ for (const id of ['L011', 'L014', 'L016', 'L017']) {
   const afterHit = game.snapshot();
   headHitProbes.push({
     id,
-    engineSideEntry: entered,
-    enterWellEvent: entryEvents.some((event) => event.text === 'enter-well'),
+    pushPriority: pushed,
+    enterWellEvent: enteredWell,
     hitsAfterInPlaceJump: afterHit.hits - beforeHits,
-    playerAfterEntry: { x: afterEntry.player.x, y: afterEntry.player.y },
+    playerAfterProbe: { x: afterEntry.player.x, y: afterEntry.player.y },
   });
 }
 for (const probe of headHitProbes) {
-  assert.equal(probe.engineSideEntry, true, `${probe.id}: expected current engine-only side entry`);
-  assert.equal(probe.enterWellEvent, true, `${probe.id}: expected enter-well event`);
-  assert.equal(probe.hitsAfterInPlaceJump, 1, `${probe.id}: current engine permits an unsupported head hit`);
+  assert.equal(probe.pushPriority, true, `${probe.id}: viable push must win over enter-well`);
+  assert.equal(probe.enterWellEvent, false, `${probe.id}: push was intercepted by enter-well`);
+  assert.equal(probe.hitsAfterInPlaceJump, 0, `${probe.id}: pushed-away stone must not fabricate head-hit coverage`);
 }
-console.log('ENGINE-ONLY HEAD-HIT PROBES (not product reachability evidence):');
+console.log('PUSH-PRIORITY PROBES (not product head-hit reachability evidence):');
 for (const probe of headHitProbes) {
-  console.log(`  ${probe.id}: sideEntry=${probe.engineSideEntry}, enter-well=${probe.enterWellEvent}, hitsAfterInPlaceJump=${probe.hitsAfterInPlaceJump}`);
+  console.log(`  ${probe.id}: pushPriority=${probe.pushPriority}, enter-well=${probe.enterWellEvent}, hitsAfterInPlaceJump=${probe.hitsAfterInPlaceJump}`);
 }
 
 const report = {

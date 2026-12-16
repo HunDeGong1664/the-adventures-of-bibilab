@@ -295,10 +295,10 @@ export class GameRules {
     const targetX = player.x + dir;
     const stone = this.stoneAt(targetX, player.y);
 
-    // Product v0.5 well entry: a stone may occupy the cell above the shaft,
-    // while the player steps diagonally down into the empty cell beneath it.
-    // This must take precedence over push contact; the stone stays overhead.
-    if (stone && !this.supports(targetX, player.y - 1, stone.id)
+    // A viable push/stack wins over the extra side-entry behavior. Otherwise
+    // a stone at a well mouth would intercept product push sequences (L013).
+    if (stone && this.pushDestination(stone, dir) === null
+      && !this.supports(targetX, player.y - 1, stone.id)
       && this.canOccupy(targetX, player.y - 1)
       && this.supports(targetX, player.y - 2)) {
       this.beginCheckpoint();
@@ -387,10 +387,10 @@ export class GameRules {
     this.state.player.y = y;
   }
 
-  private tryPush(stone: StoneState, dir: Direction): boolean {
-    const oldY = stone.y;
+  /** Pure destination query for push/stack precedence; does not mutate state. */
+  private pushDestination(stone: StoneState, dir: Direction): { x: number; y: number } | null {
     const targetX = stone.x + dir;
-    let targetY = oldY;
+    const targetY = stone.y;
     const targetOccupant = this.stoneAt(targetX, targetY);
 
     // A stone pushed toward a one-cell-high stone can mount it. This is the
@@ -398,15 +398,21 @@ export class GameRules {
     if (targetOccupant && targetOccupant.id !== stone.id) {
       const aboveY = targetY + 1;
       if (!this.stoneAt(targetX, aboveY) && this.canOccupy(targetX, aboveY)) {
-        targetY = aboveY;
-      } else {
-        this.emitBlockedThrottled(targetX, targetY);
-        return false;
+        return { x: targetX, y: aboveY };
       }
-    } else if (!this.canOccupy(targetX, targetY)) {
-      this.emitBlockedThrottled(targetX, targetY);
+      return null;
+    }
+    return this.canOccupy(targetX, targetY) ? { x: targetX, y: targetY } : null;
+  }
+
+  private tryPush(stone: StoneState, dir: Direction): boolean {
+    const oldY = stone.y;
+    const destination = this.pushDestination(stone, dir);
+    if (!destination) {
+      this.emitBlockedThrottled(stone.x + dir, stone.y);
       return false;
     }
+    const { x: targetX, y: targetY } = destination;
 
     this.beginCheckpoint();
     stone.x = targetX;
@@ -656,7 +662,11 @@ export class GameRules {
 
   private resolveSupportAfterMovement(): void {
     const player = this.state.player;
-    if (!player.airborne && !this.supports(player.x, player.y - 1)) {
+    // Product v0.5 models descending one cell as an explicit directional op
+    // (step_down), including remaining at a vacated well cell after push/stack
+    // until the next action (L013 steps 9→10). Mechanism samples keep their
+    // original passive player gravity behavior.
+    if (this.level.source !== 'product-data' && !player.airborne && !this.supports(player.x, player.y - 1)) {
       while (player.y > 0 && !this.supports(player.x, player.y - 1)) player.y--;
       this.emit('fall', player.x, player.y, { text: 'player-fall' });
     }
