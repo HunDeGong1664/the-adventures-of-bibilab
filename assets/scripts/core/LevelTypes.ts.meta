@@ -1,0 +1,12 @@
+{
+  "ver": "4.0.23",
+  "importer": "typescript",
+  "imported": true,
+  "uuid": "f05c1a10-7c42-4f4a-9a5e-0c50a5000005",
+  "files": [],
+  "subMetas": {},
+  "userData": {
+    "moduleId": "project:///assets/scripts/core/LevelTypes.ts",
+    "simulateGlobals": []
+  }
+}

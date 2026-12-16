@@ -1,0 +1,673 @@
+import {
+  Direction,
+  FEEL,
+  GameEvent,
+  InputState,
+  LevelData,
+  PlayerState,
+  StoneState,
+  WorldState,
+  cellKey,
+  nextMaterial,
+  tileIndex,
+} from './LevelTypes';
+
+interface PushSession {
+  direction: Direction;
+  stoneId: string | null;
+  heldMs: number;
+  rewindMs: number;
+  rewindFromMs: number;
+  rewinding: boolean;
+  releasedSuccessMs: number;
+  lastStepMs: number;
+}
+
+interface JumpRequest {
+  boosted: boolean;
+}
+
+export interface ChargeView {
+  /** Continuous 0..1 value derived from holdMs/150. */
+  value: number;
+  phase: 'idle' | 'startup' | 'charging' | 'peak' | 'release' | 'rewind' | 'success-release';
+  holdMs: number;
+}
+
+function clone<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value)) as T;
+}
+
+function samePoint(a: { x: number; y: number }, x: number, y: number): boolean {
+  return a.x === x && a.y === y;
+}
+
+/**
+ * Deterministic, engine-independent grid rules.
+ *
+ * One action begins on a direction press. A successful push settles all forced
+ * stone movement before the undo checkpoint is committed. Walking/jumping are
+ * separate checkpoints. This is intentionally not a full rigid-body physics
+ * simulation: levels are authored on a 20×12 grid and must behave identically
+ * on 30fps and 60fps devices.
+ */
+export class GameRules {
+  private level!: LevelData;
+  private state!: WorldState;
+  private events: GameEvent[] = [];
+  private eventSeq = 0;
+  private history: WorldState[] = [];
+  private checkpoint: WorldState | null = null;
+  private push: PushSession = this.emptyPush();
+  private jumpRequest: JumpRequest | null = null;
+  private gravityAccumulatorMs = 0;
+  private fallBounces = new Map<string, number>();
+  private lastTime = 0;
+
+  load(level: LevelData): WorldState {
+    this.level = clone(level);
+    this.eventSeq = 0;
+    this.events = [];
+    this.history = [];
+    this.checkpoint = null;
+    this.push = this.emptyPush();
+    this.jumpRequest = null;
+    this.gravityAccumulatorMs = 0;
+    this.fallBounces.clear();
+    this.state = {
+      levelId: level.id,
+      tiles: [...level.grid!],
+      player: {
+        x: level.player!.x,
+        y: level.player!.y,
+        facing: 1,
+        airborne: false,
+        jumpHeight: 0,
+        jumpElapsedMs: 0,
+        jumpDurationMs: FEEL.jumpDurationMs,
+        jumpStartX: level.player!.x,
+        jumpStartY: level.player!.y,
+        landingX: level.player!.x,
+        landingY: level.player!.y,
+        travelCells: 0,
+      },
+      stones: level.stones.map((stone) => ({
+        id: stone.id,
+        x: stone.x,
+        y: stone.y,
+        material: stone.material ?? 'normal',
+        awake: stone.awake ?? false,
+        slideSteps: 0,
+        bounceSquashMs: 0,
+        visualBounceMs: 0,
+      })),
+      filledPits: [],
+      elapsedMs: 0,
+      won: false,
+      moves: 0,
+      pushes: 0,
+      hits: 0,
+      lastEventId: 0,
+    };
+    if (this.state.tiles.length === 0) {
+      throw new Error(`[level:${level.id}] normalized level has no tiles`);
+    }
+    this.emit('reset', level.player!.x, level.player!.y);
+    this.lastTime = 0;
+    return this.snapshot();
+  }
+
+  private emptyPush(): PushSession {
+    return {
+      direction: 1,
+      stoneId: null,
+      heldMs: 0,
+      rewindMs: 0,
+      rewindFromMs: 0,
+      rewinding: false,
+      releasedSuccessMs: 0,
+      lastStepMs: 0,
+    };
+  }
+
+  snapshot(): WorldState {
+    return clone(this.state);
+  }
+
+  drainEvents(): GameEvent[] {
+    const events = this.events;
+    this.events = [];
+    return events;
+  }
+
+  private emit(type: GameEvent['type'], x?: number, y?: number, extra?: Partial<GameEvent>): void {
+    const event: GameEvent = { id: ++this.eventSeq, type, x, y, ...extra };
+    this.events.push(event);
+    this.state.lastEventId = event.id;
+  }
+
+  private tileAt(x: number, y: number) {
+    if (x < 0 || x >= 20 || y < 0 || y >= 12) return 'wall' as const;
+    return this.state.tiles[tileIndex(x, y)] ?? 'empty';
+  }
+
+  stoneAt(x: number, y: number): StoneState | undefined {
+    return this.state.stones.find((stone) => samePoint(stone, x, y));
+  }
+
+  private isSolidTile(x: number, y: number): boolean {
+    const tile = this.tileAt(x, y);
+    return tile === 'ground' || tile === 'wall';
+  }
+
+  private isWalkableTile(x: number, y: number): boolean {
+    const tile = this.tileAt(x, y);
+    return tile === 'empty' || tile === 'exit' || tile === 'pit';
+  }
+
+  private isPit(x: number, y: number): boolean {
+    return this.tileAt(x, y) === 'pit';
+  }
+
+  /** A filled pit keeps its pit tile and its bottom stone acts as support. */
+  private supports(x: number, y: number, ignoreStoneId?: string): boolean {
+    if (this.isSolidTile(x, y)) return true;
+    const stone = this.stoneAt(x, y);
+    return !!stone && stone.id !== ignoreStoneId;
+  }
+
+  private canOccupy(x: number, y: number, ignoreStoneId?: string): boolean {
+    if (x < 0 || x >= 20 || y < 0 || y >= 12) return false;
+    if (!this.isWalkableTile(x, y)) return false;
+    const stone = this.stoneAt(x, y);
+    return !stone || stone.id === ignoreStoneId;
+  }
+
+  private beginCheckpoint(): void {
+    if (!this.checkpoint) this.checkpoint = clone(this.state);
+  }
+
+  private commitCheckpoint(): void {
+    if (this.checkpoint) {
+      this.history.push(this.checkpoint);
+      this.checkpoint = null;
+    }
+  }
+
+  /** Unlimited snapshots; no localStorage or platform-specific storage. */
+  undo(): WorldState {
+    this.checkpoint = null;
+    this.push = this.emptyPush();
+    this.jumpRequest = null;
+    if (this.history.length > 0) {
+      this.state = this.history.pop()!;
+      this.state.won = this.checkWin(false);
+      this.emit('undo', this.state.player.x, this.state.player.y);
+    }
+    return this.snapshot();
+  }
+
+  get undoDepth(): number {
+    return this.history.length;
+  }
+
+  restart(): WorldState {
+    return this.load(this.level);
+  }
+
+  /** Requested jump; the next fixed tick starts it. Presses while airborne are ignored. */
+  jump(): void {
+    if (!this.state.won && !this.state.player.airborne) this.jumpRequest = { boosted: false };
+  }
+
+  /** For test replay and platform event adapters. */
+  requestBounceJump(): void {
+    if (!this.state.won && !this.state.player.airborne) this.jumpRequest = { boosted: true };
+  }
+
+  private direction(input: InputState): Direction | 0 {
+    if (input.left === input.right) return 0;
+    return input.left ? -1 : 1;
+  }
+
+  /**
+   * Advances one fixed simulation tick. `dtMs` is normally 16.666; tests may use
+   * exact millisecond slices. Returned events are also available via drainEvents.
+   */
+  advance(dtMs: number, input: InputState): WorldState {
+    if (!Number.isFinite(dtMs) || dtMs <= 0) return this.snapshot();
+    const dt = Math.min(dtMs, 100);
+    this.state.elapsedMs += dt;
+    this.updateStoneTimers(dt);
+
+    if (this.state.won) return this.snapshot();
+
+    const dir = this.direction(input);
+    const player = this.state.player;
+
+    if (this.push.releasedSuccessMs > 0) {
+      this.push.releasedSuccessMs = Math.max(0, this.push.releasedSuccessMs - dt);
+      if (this.push.releasedSuccessMs === 0) {
+        this.push.heldMs = 0;
+        this.push.stoneId = null;
+      }
+    }
+
+    if (this.jumpRequest) {
+      const request = this.jumpRequest;
+      this.jumpRequest = null;
+      if (!player.airborne) this.startJump(request.boosted, dir);
+    }
+
+    if (player.airborne) {
+      this.updateJump(dt, dir);
+      this.updatePushFeedbackWithoutDirection(dt, dir);
+    } else if (this.push.releasedSuccessMs > 0) {
+      // Successful push release: no extra step is checkpointed during 70ms.
+      this.push.lastStepMs = 0;
+    } else if (dir !== 0) {
+      player.facing = dir;
+      this.push.rewinding = false;
+      this.updateDirectionalAction(dt, dir);
+    } else {
+      this.releaseDirection(dt);
+    }
+
+    this.updateGravity(dt);
+    this.checkWin(true);
+    return this.snapshot();
+  }
+
+  private updateStoneTimers(dt: number): void {
+    for (const stone of this.state.stones) {
+      stone.bounceSquashMs = Math.max(0, stone.bounceSquashMs - dt);
+      stone.visualBounceMs = Math.max(0, stone.visualBounceMs - dt);
+    }
+  }
+
+  private updatePushFeedbackWithoutDirection(dt: number, dir: Direction | 0): void {
+    if (dir === 0) this.releaseDirection(dt);
+    else this.push.heldMs = Math.max(0, this.push.heldMs - dt);
+  }
+
+  private updateDirectionalAction(dt: number, dir: Direction): void {
+    const player = this.state.player;
+    const targetX = player.x + dir;
+    const stone = this.stoneAt(targetX, player.y);
+
+    if (!stone) {
+      const sameWalk = this.push.direction === dir && this.push.stoneId === null;
+      if (!sameWalk) {
+        this.push = this.emptyPush();
+        this.push.direction = dir;
+        this.push.lastStepMs = FEEL.walkIntervalMs;
+      }
+      this.push.lastStepMs += dt;
+      if (this.canWalkTo(targetX, player.y)) {
+        if (this.push.lastStepMs >= FEEL.walkIntervalMs) {
+          this.beginCheckpoint();
+          this.movePlayer(targetX, player.y);
+          this.push.lastStepMs = 0;
+          this.state.moves++;
+          this.emit('step', player.x, player.y);
+          this.commitCheckpoint();
+        }
+      } else if (this.canOccupy(targetX, player.y - 1) && this.supports(targetX, player.y - 2)) {
+        // Step down from a ledge; gravity then settles the player.
+        this.beginCheckpoint();
+        this.movePlayer(targetX, player.y - 1);
+        this.push.lastStepMs = 0;
+        this.state.moves++;
+        this.emit('step', player.x, player.y);
+        this.commitCheckpoint();
+      } else {
+        this.push.lastStepMs = 0;
+        this.emitBlockedThrottled(targetX, player.y);
+      }
+      return;
+    }
+
+    if (this.push.stoneId !== stone.id || this.push.direction !== dir) {
+      this.push = this.emptyPush();
+      this.push.direction = dir;
+      this.push.stoneId = stone.id;
+    }
+    this.push.rewinding = false;
+
+    if (this.push.releasedSuccessMs > 0) {
+      this.push.releasedSuccessMs = Math.max(0, this.push.releasedSuccessMs - dt);
+      return;
+    }
+
+    // A new contact starts at zero. Holding through a blocked push does not
+    // repeatedly snapshot or move the player into the stone.
+    this.push.heldMs += dt;
+    if (this.push.heldMs >= FEEL.pushHoldMs) {
+      if (this.tryPush(stone, dir)) {
+        this.push.heldMs = FEEL.pushHoldMs;
+        this.push.releasedSuccessMs = FEEL.successfulPushReleaseMs;
+        this.push.lastStepMs = 0;
+      } else {
+        this.push.heldMs = FEEL.pushHoldMs;
+      }
+    }
+  }
+
+  private lastBlockedAt = -1000;
+  private emitBlockedThrottled(x: number, y: number): void {
+    if (this.state.elapsedMs - this.lastBlockedAt > 260) {
+      this.emit('blocked', x, y);
+      this.lastBlockedAt = this.state.elapsedMs;
+    }
+  }
+
+  private canWalkTo(x: number, y: number): boolean {
+    if (!this.canOccupy(x, y)) return false;
+    // Walking only crosses flat ground. One-cell rises require jump.
+    return this.supports(x, y - 1);
+  }
+
+  private movePlayer(x: number, y: number): void {
+    this.state.player.x = x;
+    this.state.player.y = y;
+  }
+
+  private tryPush(stone: StoneState, dir: Direction): boolean {
+    const oldY = stone.y;
+    const targetX = stone.x + dir;
+    let targetY = oldY;
+    const targetOccupant = this.stoneAt(targetX, targetY);
+
+    // A stone pushed toward a one-cell-high stone can mount it. This is the
+    // deterministic stacking action used by the two-step/tower samples.
+    if (targetOccupant && targetOccupant.id !== stone.id) {
+      const aboveY = targetY + 1;
+      if (!this.stoneAt(targetX, aboveY) && this.canOccupy(targetX, aboveY)) {
+        targetY = aboveY;
+      } else {
+        this.emitBlockedThrottled(targetX, targetY);
+        return false;
+      }
+    } else if (!this.canOccupy(targetX, targetY)) {
+      this.emitBlockedThrottled(targetX, targetY);
+      return false;
+    }
+
+    this.beginCheckpoint();
+    stone.x = targetX;
+    stone.y = targetY;
+    stone.awake = true;
+    this.state.player.x += dir;
+    this.state.pushes++;
+    this.emit('push', stone.x, stone.y, { stoneId: stone.id });
+    if (targetY > 1 && this.stoneAt(targetX, targetY - 1)) {
+      this.emit('stack', stone.x, stone.y, { stoneId: stone.id });
+    }
+    const stackedOnStone = targetY > oldY && !!this.stoneAt(targetX, targetY - 1);
+    this.settleStone(stone, dir);
+    if (stackedOnStone) stone.y = targetY;
+    this.resolveSupportAfterMovement();
+    this.commitCheckpoint();
+    return true;
+  }
+
+  /** Advances ice until an obstacle; normal stones fall once, bounce stones hop. */
+  private settleStone(stone: StoneState, dir: Direction): void {
+    if (stone.material === 'ice') {
+      let steps = 0;
+      while (steps < 19) {
+        const nx = stone.x + dir;
+        if (!this.canOccupy(nx, stone.y)) break;
+        const below = stone.y - 1;
+        if (!this.supports(nx, below) && !this.isPit(nx, below)) break;
+        stone.x = nx;
+        steps++;
+        if (this.isPit(stone.x, stone.y - 1) && !this.stoneAt(stone.x, stone.y - 1)) break;
+        if (this.stoneAt(nx + dir, stone.y)) break;
+      }
+      if (steps > 0) this.emit('step', stone.x, stone.y, { stoneId: stone.id, text: 'ice-slide' });
+    }
+
+    this.applyGravityToStone(stone, true);
+    if (stone.material === 'bounce') {
+      stone.bounceSquashMs = FEEL.bounceLockMs;
+      this.emit('bounce', stone.x, stone.y, { stoneId: stone.id });
+    }
+  }
+
+  private startJump(boosted: boolean, dir: Direction | 0): void {
+    const player = this.state.player;
+    this.beginCheckpoint();
+    player.airborne = true;
+    player.jumpElapsedMs = 0;
+    player.jumpStartX = player.x;
+    player.jumpStartY = player.y;
+    player.jumpDurationMs = boosted ? FEEL.bounceJumpDurationMs : FEEL.jumpDurationMs;
+    player.jumpHeight = 0;
+    if (dir !== 0) player.facing = dir;
+    this.emit('jump', player.x, player.y, { text: boosted ? 'bounce-high' : 'normal' });
+
+    if (!boosted) {
+      const hit = this.checkHeadHit();
+      if (hit?.material === 'bounce') {
+        boosted = true;
+        if (dir === 0) dir = player.facing;
+        player.jumpDurationMs = FEEL.bounceJumpDurationMs;
+        player.jumpHeight = 0;
+        this.emit('bounce', hit.x, hit.y, { stoneId: hit.id, text: 'head-hit-charge' });
+      }
+    }
+
+    // Horizontal rise is deliberately assisted: ordinary jumps may mount one
+    // cell in the held direction, high jumps may mount up to three cells.
+    const maxRise = boosted ? 3 : 1;
+    const maxDistance = boosted ? 4 : 2;
+    let landingX = player.x;
+    let landingY = player.y;
+    let travelCells = 0;
+    if (dir !== 0) {
+      // Prefer the nearest raised ledge for normal jumps. High jumps search
+      // farther and higher. This keeps a stone step from being skipped in
+      // favor of flat ground behind it.
+      const distances = boosted ? [4, 3, 2, 1] : [1, 2];
+      for (const distance of distances) {
+        const targetX = player.x + dir * distance;
+        for (let rise = boosted ? maxRise : 1; rise >= 0; rise--) {
+          const candidateY = player.y + rise;
+          const supported = this.supports(targetX, candidateY - 1);
+          if (this.canOccupy(targetX, candidateY) && supported) {
+            landingX = targetX;
+            landingY = candidateY;
+            travelCells = distance;
+            break;
+          }
+        }
+        if (travelCells > 0) break;
+      }
+    }
+    player.landingX = landingX;
+    player.landingY = landingY;
+    player.travelCells = travelCells;
+  }
+
+  private checkHeadHit(): StoneState | undefined {
+    const player = this.state.player;
+    // A stone immediately overhead is hit by rising from beneath it.
+    const stone = this.stoneAt(player.x, player.y + 1);
+    if (!stone) return undefined;
+    const oldMaterial = stone.material;
+    stone.material = nextMaterial(oldMaterial);
+    stone.awake = true;
+    this.state.hits++;
+    this.emit('hit', stone.x, stone.y, { stoneId: stone.id, material: stone.material });
+    this.emit('material', stone.x, stone.y, { stoneId: stone.id, material: stone.material });
+    this.applyGravityToStone(stone, false);
+    return stone;
+  }
+
+  private updateJump(dt: number, dir: Direction | 0): void {
+    const player = this.state.player as PlayerState & { landingX?: number; landingY?: number };
+    player.jumpElapsedMs += dt;
+    const t = Math.min(1, player.jumpElapsedMs / player.jumpDurationMs);
+    const height = player.jumpDurationMs === FEEL.bounceJumpDurationMs
+      ? FEEL.bounceJumpHeightCells
+      : FEEL.normalJumpHeightCells;
+    player.jumpHeight = 4 * height * t * (1 - t);
+    const startX = player.jumpStartX;
+    const targetX = player.landingX;
+    player.x = Math.round(startX + (targetX - startX) * t);
+    if (t >= 1) {
+      player.x = targetX;
+      player.y = player.landingY ?? player.jumpStartY;
+      player.jumpHeight = 0;
+      player.airborne = false;
+      player.jumpElapsedMs = 0;
+      this.emit('land', player.x, player.y);
+      this.resolveSupportAfterMovement();
+      this.commitCheckpoint();
+
+      // Landing on a bounce stone converts its stored bounce into a high jump.
+      const below = this.stoneAt(player.x, player.y - 1);
+      if (below?.material === 'bounce' && below.bounceSquashMs <= 0) {
+        below.bounceSquashMs = FEEL.bounceLockMs;
+        this.emit('bounce', below.x, below.y, { stoneId: below.id });
+        this.startJump(true, dir);
+      }
+    }
+  }
+
+  private releaseDirection(dt: number): void {
+    if (this.push.releasedSuccessMs > 0) return;
+    if (!this.push.rewinding && this.push.heldMs > 0) {
+      this.push.rewinding = true;
+      this.push.rewindMs = FEEL.earlyReleaseRewindMs;
+      this.push.rewindFromMs = this.push.heldMs;
+    }
+    if (this.push.rewinding) {
+      this.push.rewindMs = Math.max(0, this.push.rewindMs - dt);
+      const t = this.push.rewindMs / FEEL.earlyReleaseRewindMs;
+      this.push.heldMs = this.push.rewindFromMs * t;
+      if (this.push.rewindMs === 0) {
+        this.push.rewinding = false;
+        this.push.heldMs = 0;
+        this.push.stoneId = null;
+      }
+    }
+  }
+
+  chargeView(): ChargeView {
+    const push = this.push;
+    if (push.releasedSuccessMs > 0) {
+      return {
+        value: push.releasedSuccessMs / FEEL.successfulPushReleaseMs,
+        phase: 'success-release',
+        holdMs: FEEL.pushHoldMs + (FEEL.successfulPushReleaseMs - push.releasedSuccessMs),
+      };
+    }
+    if (push.rewinding) {
+      return { value: Math.min(1, push.heldMs / FEEL.pushHoldMs), phase: 'rewind', holdMs: push.heldMs };
+    }
+    const holdMs = push.heldMs;
+    let phase: ChargeView['phase'] = 'idle';
+    if (holdMs <= 0) phase = 'idle';
+    else if (holdMs < FEEL.startupMs) phase = 'startup';
+    else if (holdMs < FEEL.chargeEndMs) phase = 'charging';
+    else if (holdMs < FEEL.peakEndMs) phase = 'peak';
+    else phase = 'release';
+    return { value: Math.max(0, Math.min(1, holdMs / FEEL.pushHoldMs)), phase, holdMs };
+  }
+
+  private updateGravity(dt: number): void {
+    this.gravityAccumulatorMs += dt;
+    if (this.gravityAccumulatorMs < FEEL.gravityStepMs) return;
+    this.gravityAccumulatorMs %= FEEL.gravityStepMs;
+    for (const stone of [...this.state.stones].sort((a, b) => b.y - a.y)) {
+      if (!stone.awake) continue;
+      if (this.supports(stone.x, stone.y - 1, stone.id)) {
+        this.fallBounces.delete(stone.id);
+        continue;
+      }
+      this.applyGravityToStone(stone, false);
+    }
+    this.resolveSupportAfterMovement();
+  }
+
+  private applyGravityToStone(stone: StoneState, fromPush: boolean): void {
+    let dropped = 0;
+    while (stone.y > 0 && !this.supports(stone.x, stone.y - 1, stone.id)) {
+      const belowTile = this.tileAt(stone.x, stone.y - 1);
+      const occupant = this.stoneAt(stone.x, stone.y - 1);
+      if (occupant) break;
+      if (this.state.player.x === stone.x && this.state.player.y === stone.y - 1) break;
+      stone.y--;
+      dropped++;
+      if (belowTile === 'pit') {
+        this.fillPit(stone.x, stone.y);
+        break;
+      }
+      if (dropped > 12) break;
+    }
+    if (dropped > 0) {
+      this.emit('fall', stone.x, stone.y, { stoneId: stone.id });
+      const key = stone.id;
+      const bounces = this.fallBounces.get(key) ?? 0;
+      if (dropped >= 2 && bounces < FEEL.maxFallBounces && stone.material !== 'ice') {
+        this.fallBounces.set(key, bounces + 1);
+        // A visible short rebound, without changing the final grid support.
+        stone.bounceSquashMs = FEEL.fallBounceMs;
+        stone.visualBounceMs = FEEL.fallBounceMs;
+        this.emit('bounce', stone.x, stone.y, { stoneId: stone.id, text: 'fall-rebound' });
+      } else if (fromPush) {
+        this.fallBounces.delete(key);
+      }
+    }
+  }
+
+  private fillPit(x: number, y: number): void {
+    const key = cellKey(x, y);
+    if (!this.state.filledPits.includes(key)) {
+      this.state.filledPits.push(key);
+      this.emit('pit-fill', x, y);
+    }
+  }
+
+  private resolveSupportAfterMovement(): void {
+    const player = this.state.player;
+    if (!player.airborne && !this.supports(player.x, player.y - 1)) {
+      while (player.y > 0 && !this.supports(player.x, player.y - 1)) player.y--;
+      this.emit('fall', player.x, player.y, { text: 'player-fall' });
+    }
+    for (const stone of this.state.stones) {
+      if (stone.awake && !this.supports(stone.x, stone.y - 1, stone.id)) {
+        this.applyGravityToStone(stone, false);
+      }
+    }
+  }
+
+  private checkWin(emit: boolean): boolean {
+    const objective = this.level.objective?.type ?? 'fill-pits-and-exit';
+    const exit = this.level.exit!;
+    const atExit = this.state.player.x === exit.x && this.state.player.y === exit.y && !this.state.player.airborne;
+    const pits = this.level.grid!.reduce((keys, tile, index) => {
+      if (tile === 'pit') {
+        const x = index % 20;
+        const y = Math.floor(index / 20);
+        keys.push(cellKey(x, y));
+      }
+      return keys;
+    }, [] as string[]);
+    const filled = objective === 'exit-only' || pits.every((key) => this.state.filledPits.includes(key));
+    const won = atExit && filled;
+    if (won && !this.state.won && emit) this.emit('win', exit.x, exit.y);
+    this.state.won = won;
+    return won;
+  }
+
+  get requiredPitCount(): number {
+    return this.level.grid!.filter((tile) => tile === 'pit').length;
+  }
+
+  get levelData(): LevelData {
+    return this.level;
+  }
+}

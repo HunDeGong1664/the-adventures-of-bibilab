@@ -1,0 +1,192 @@
+/** Grid coordinates: x increases rightward, y increases upward. */
+export type Direction = -1 | 1;
+export type StoneMaterial = 'normal' | 'ice' | 'bounce';
+export type TileType = 'empty' | 'ground' | 'pit' | 'wall' | 'exit';
+export type LevelSource = 'original-port' | 'mechanism-sample' | 'product-data';
+
+export interface StoneSpawn {
+  id: string;
+  x: number;
+  y: number;
+  material?: StoneMaterial;
+  /** Designer-placed stones sleep until pushed, hit, unsupported, or loaded awake. */
+  awake?: boolean;
+}
+
+export type ObjectiveType = 'fill-pits-and-exit' | 'exit-only';
+
+export interface LevelObjective {
+  /** Defaults to fill every pit with a stone, then reach the exit. */
+  type?: ObjectiveType;
+}
+
+export interface LevelData {
+  schemaVersion: 1;
+  id: string;
+  name: string;
+  source: LevelSource;
+  /** Must be 20 × 12. Strings and the tile-map dictionary are both accepted. */
+  width: 20;
+  height: 12;
+  rows?: string[];
+  /** Authoring input: sparse non-empty cells. */
+  tiles?: Array<{ x: number; y: number; type: TileType }>;
+  /** Normalized runtime grid of width × height, row-major from bottom y=0. */
+  grid?: TileType[];
+  /** Optional when P/E are present in rows; required for tile-list levels. */
+  player?: { x: number; y: number };
+  exit?: { x: number; y: number };
+  stones: StoneSpawn[];
+  objective?: LevelObjective;
+  hints?: string[];
+  metadata?: {
+    world?: 'S1' | 'S2';
+    order?: number;
+    magneticPreview?: boolean;
+    originalLevelId?: string;
+    [key: string]: unknown;
+  };
+}
+
+export interface LevelFile {
+  schemaVersion: 1;
+  levels: LevelData[];
+}
+
+export interface LevelManifestEntry {
+  id: string;
+  world: 'S1' | 'S2' | 'preview';
+  order: number;
+  status: 'waiting-for-level-data' | 'sample-ready' | 'ready';
+  sourceFile?: string;
+}
+
+export interface LevelManifest {
+  schemaVersion: 1;
+  grid: { width: 20; height: 12 };
+  formalSlots: LevelManifestEntry[];
+  sampleFile: 'levels/samples';
+  formalFile: 'levels/formal';
+  notes: string;
+}
+
+export interface Cell {
+  x: number;
+  y: number;
+}
+
+export interface StoneState extends Cell {
+  id: string;
+  material: StoneMaterial;
+  awake: boolean;
+  /** Remaining grid steps for deterministic ice sliding. */
+  slideSteps: number;
+  bounceSquashMs: number;
+  visualBounceMs: number;
+}
+
+export interface PlayerState extends Cell {
+  facing: Direction;
+  airborne: boolean;
+  jumpHeight: number;
+  jumpElapsedMs: number;
+  jumpDurationMs: number;
+  jumpStartX: number;
+  jumpStartY: number;
+  landingX: number;
+  landingY: number;
+  travelCells: number;
+}
+
+export interface WorldState {
+  levelId: string;
+  tiles: TileType[];
+  player: PlayerState;
+  stones: StoneState[];
+  filledPits: string[];
+  elapsedMs: number;
+  won: boolean;
+  moves: number;
+  pushes: number;
+  hits: number;
+  /** Monotonic event sequence, useful for rendering feedback without another RNG. */
+  lastEventId: number;
+}
+
+export type GameEventType =
+  | 'step'
+  | 'blocked'
+  | 'push-start'
+  | 'push'
+  | 'hit'
+  | 'material'
+  | 'jump'
+  | 'land'
+  | 'fall'
+  | 'bounce'
+  | 'pit-fill'
+  | 'stack'
+  | 'win'
+  | 'undo'
+  | 'reset';
+
+export interface GameEvent {
+  id: number;
+  type: GameEventType;
+  x?: number;
+  y?: number;
+  stoneId?: string;
+  material?: StoneMaterial;
+  text?: string;
+}
+
+export interface InputState {
+  left: boolean;
+  right: boolean;
+}
+
+export const GRID_WIDTH = 20;
+export const GRID_HEIGHT = 12;
+export const FIXED_STEP_MS = 1000 / 60;
+
+export const FEEL = {
+  pushHoldMs: 150,
+  pushReleaseMs: 170,
+  startupMs: 45,
+  chargeEndMs: 105,
+  peakEndMs: 150,
+  releaseEndMs: 170,
+  earlyReleaseRewindMs: 60,
+  successfulPushReleaseMs: 70,
+  walkIntervalMs: 115,
+  jumpDurationMs: 430,
+  jumpCells: 1,
+  normalJumpHeightCells: 1.35,
+  bounceJumpHeightCells: 3.2,
+  bounceJumpDurationMs: 720,
+  gravityStepMs: 95,
+  fallBounceMs: 180,
+  maxFallBounces: 1,
+  iceSlideIntervalMs: 105,
+  bounceLockMs: 180,
+} as const;
+
+export function cellKey(x: number, y: number): string {
+  return `${x},${y}`;
+}
+
+export function inBounds(x: number, y: number): boolean {
+  return x >= 0 && x < GRID_WIDTH && y >= 0 && y < GRID_HEIGHT;
+}
+
+export function tileIndex(x: number, y: number): number {
+  return y * GRID_WIDTH + x;
+}
+
+export function defaultMaterial(value: StoneMaterial | undefined): StoneMaterial {
+  return value ?? 'normal';
+}
+
+export function nextMaterial(value: StoneMaterial): StoneMaterial {
+  return value === 'normal' ? 'ice' : value === 'ice' ? 'bounce' : 'normal';
+}

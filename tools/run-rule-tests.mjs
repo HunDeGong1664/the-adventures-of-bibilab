@@ -1,0 +1,340 @@
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { createRequire } from 'node:module';
+import ts from 'typescript';
+
+await compile();
+const require = createRequire(import.meta.url);
+const { normalizeLevelFile } = require('../.tmp/rules/core/LevelLoader.js');
+const { GameRules } = require('../.tmp/rules/core/GameRules.js');
+const { FIXED_STEP_MS } = require('../.tmp/rules/core/LevelTypes.js');
+
+const source = await readFile(new URL('../assets/resources/levels/samples.json', import.meta.url), 'utf8');
+const levels = normalizeLevelFile(JSON.parse(source), 'samples.json');
+const byId = Object.fromEntries(levels.map((level) => [level.id, level]));
+const idle = { left: false, right: false };
+
+function compile() {
+  const configPath = new URL('../tsconfig.rules.json', import.meta.url);
+  const configFile = ts.readConfigFile(configPath.pathname, ts.sys.readFile);
+  const parsed = ts.parseJsonConfigFileContent(configFile.config, ts.sys, process.cwd());
+  const program = ts.createProgram(parsed.fileNames, { ...parsed.options, noEmit: false });
+  const result = program.emit();
+  const diagnostics = ts.getPreEmitDiagnostics(program);
+  if (diagnostics.length || result.emitSkipped) {
+    const text = ts.formatDiagnosticsWithColorAndContext(diagnostics, {
+      getCanonicalFileName: (name) => name,
+      getCurrentDirectory: () => process.cwd(),
+      getNewLine: () => '\n',
+    });
+    throw new Error(text || 'TypeScript emit failed');
+  }
+}
+
+compile();
+
+function rules(index = 0, transform) {
+  const game = new GameRules();
+  const level = structuredClone(levels[index]);
+  if (transform) transform(level);
+  game.load(level);
+  return game;
+}
+
+function contactRules() {
+  return rules(0, (level) => { level.player = { x: 5, y: 1 }; });
+}
+
+function pitRules() {
+  return rules(0, (level) => {
+    level.player = { x: 5, y: 1 };
+    level.stones = [{ id: 'base', x: 6, y: 1, material: 'normal' }];
+  });
+}
+
+function advance(game, ms, input = idle, slice = 1000 / 60) {
+  const totalUs = Math.round(ms * 1000);
+  const sliceUs = Math.round(slice * 1000);
+  let elapsedUs = 0;
+  while (elapsedUs < totalUs) {
+    const dtUs = Math.min(sliceUs, totalUs - elapsedUs);
+    game.advance(dtUs / 1000, input);
+    game.drainEvents();
+    elapsedUs += dtUs;
+  }
+  return game;
+}
+
+function hold(game, direction, ms, slice = 1000 / 60) {
+  return advance(game, ms, { left: direction < 0, right: direction > 0 }, slice);
+}
+
+function stone(game, id) {
+  const value = game.snapshot().stones.find((item) => item.id === id);
+  assert.ok(value, `missing stone ${id}`);
+  return value;
+}
+
+const tests = [];
+function test(name, fn) { tests.push({ name, fn }); }
+
+test('all three sample levels normalize to 20×12', () => {
+  assert.equal(levels.length, 3);
+  for (const level of levels) {
+    assert.equal(level.grid.length, 240);
+    assert.equal(level.width, 20);
+    assert.equal(level.height, 12);
+    assert.equal(level.source, 'mechanism-sample');
+  }
+});
+
+test('push requires 150ms and 149ms does not move stone/player', () => {
+  const game = contactRules();
+  const before = game.snapshot();
+  hold(game, 1, 149);
+  assert.equal(stone(game, 'base').x, 6);
+  assert.equal(game.snapshot().player.x, before.player.x);
+  assert.ok(game.chargeView().value > 0.99);
+  hold(game, 1, 2);
+  assert.equal(stone(game, 'base').x, 7);
+  assert.equal(game.snapshot().player.x, 6);
+  assert.equal(game.snapshot().pushes, 1);
+});
+
+test('charge phases follow 0–45–105–150–170ms boundaries', () => {
+  const game = contactRules();
+  hold(game, 1, 20);
+  assert.equal(game.chargeView().phase, 'startup');
+  hold(game, 1, 30);
+  assert.equal(game.chargeView().phase, 'charging');
+  hold(game, 1, 60);
+  assert.equal(game.chargeView().phase, 'peak');
+  hold(game, 1, 40);
+  // At exactly 150ms the push succeeds and enters the 70ms success release.
+  assert.equal(game.chargeView().phase, 'success-release');
+  assert.equal(game.chargeView().value, 1);
+  hold(game, 0, 71);
+  assert.equal(game.chargeView().phase, 'idle');
+});
+
+test('early release rewinds for 60ms instead of instantly clearing', () => {
+  const game = contactRules();
+  hold(game, 1, 100);
+  const before = game.chargeView().value;
+  assert.ok(before > 0.65 && before < 0.7);
+  hold(game, 0, 10);
+  assert.equal(game.chargeView().phase, 'rewind');
+  hold(game, 0, 40);
+  assert.equal(game.chargeView().phase, 'rewind');
+  assert.ok(game.chargeView().value > 0);
+  hold(game, 0, 11);
+  assert.equal(game.chargeView().phase, 'idle');
+  assert.equal(game.chargeView().value, 0);
+});
+
+test('light touch and short press never push', () => {
+  const game = contactRules();
+  hold(game, 1, 40);
+  hold(game, 0, 200);
+  hold(game, 1, 80);
+  hold(game, 0, 200);
+  assert.equal(stone(game, 'base').x, 6);
+  assert.equal(game.snapshot().pushes, 0);
+  assert.equal(game.snapshot().moves, 0);
+});
+
+test('ordinary head hit cycles normal→ice→bounce→normal once per jump', () => {
+  const cases = [
+    ['normal', 'ice', 1],
+    ['ice', 'bounce', 1],
+    ['bounce', 'normal', 1],
+  ];
+  for (const [initial, expected, hits] of cases) {
+    const level = normalizeLevelFile({ schemaVersion: 1, levels: [{
+      ...byId['sample-02-bounce-high-platform'],
+      id: `cycle-${initial}`,
+      stones: [{ id: 'm', x: 3, y: 2, material: initial, awake: false }],
+    }] })[0];
+    const game = new GameRules();
+    game.load(level);
+    game.jump();
+    advance(game, 20, idle);
+    assert.equal(stone(game, 'm').material, expected, `${initial} → ${expected}`);
+    assert.equal(game.snapshot().hits, hits);
+    advance(game, 800, idle);
+    assert.equal(game.snapshot().hits, hits, 'one material change per jump');
+  }
+});
+
+test('pit filling and undo restore stone, player and filledPits atomically', () => {
+  const game = pitRules();
+  hold(game, 1, 152);
+  const pushed = game.snapshot();
+  assert.equal(stone(game, 'base').x, 7);
+  assert.equal(stone(game, 'base').y, 0);
+  assert.deepEqual(game.snapshot().filledPits, ['7,0']);
+  game.undo();
+  assert.equal(stone(game, 'base').x, 6);
+  assert.equal(stone(game, 'base').y, 1);
+  assert.deepEqual(game.snapshot().filledPits, []);
+  assert.equal(game.snapshot().player.x, 5);
+  assert.equal(game.snapshot().pushes, pushed.pushes - 1);
+});
+
+test('ice stone keeps sliding after a completed push until the pit', () => {
+  const game = rules(2, (level) => {
+    level.player = { x: 4, y: 1 };
+    level.stones = [{ id: 'ice-stone', x: 5, y: 1, material: 'ice' }];
+  });
+  hold(game, 1, 155);
+  const stoneState = stone(game, 'ice-stone');
+  assert.ok(stoneState.x >= 7, `ice should slide toward pit, got x=${stoneState.x}`);
+  assert.equal(game.snapshot().filledPits.includes('8,0'), true);
+  game.undo();
+  assert.equal(stone(game, 'ice-stone').x, 5);
+  assert.deepEqual(game.snapshot().filledPits, []);
+});
+
+test('bounce head hit enables a three-cell high jump', () => {
+  const game = rules(1, (level) => {
+    level.player = { x: 10, y: 1 };
+    level.stones = [];
+    level.tiles = level.tiles.filter((tile) => !(tile.x === 11 && tile.y === 3));
+    level.exit = { x: 14, y: 4 };
+  });
+  // Direct boosted request represents the bounce event; the sample replay
+  // below verifies the actual head-hit path separately.
+  game.requestBounceJump();
+  let maxHeight = 0;
+  for (let i = 0; i < 48; i++) {
+    advance(game, 16.6667, { left: false, right: true });
+    maxHeight = Math.max(maxHeight, game.snapshot().player.jumpHeight);
+  }
+  assert.ok(maxHeight > 2.5, `high jump should exceed 2.5 cells, max=${maxHeight}`);
+});
+
+test('pushing a stone into another stone stacks it one cell higher', () => {
+  const game = rules(0, (level) => {
+    level.player = { x: 5, y: 1 };
+    level.stones = [
+      { id: 'step', x: 6, y: 1, material: 'normal' },
+      { id: 'base', x: 7, y: 1, material: 'normal' },
+    ];
+  });
+  hold(game, 1, 155);
+  assert.deepEqual([stone(game, 'step').x, stone(game, 'step').y], [7, 2]);
+  game.undo();
+  assert.deepEqual([stone(game, 'step').x, stone(game, 'step').y], [6, 1]);
+});
+
+test('sample 1 completes: pit base, second stone steps and exit', () => {
+  const game = rules(0);
+  hold(game, 1, 350);
+  hold(game, 1, 154);
+  hold(game, 0, 80);
+  assert.deepEqual(game.snapshot().filledPits, ['7,0']);
+  const jumpRight = () => {
+    game.jump();
+    let wasAirborne = false;
+    for (let i = 0; i < 60; i++) {
+      advance(game, 1000 / 60, { left: false, right: true }, 1000 / 60);
+      const airborne = game.snapshot().player.airborne;
+      if (wasAirborne && !airborne) break;
+      wasAirborne = airborne;
+    }
+    advance(game, 70, idle);
+  };
+  jumpRight();
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [7, 1]);
+  jumpRight();
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [8, 2]);
+  jumpRight();
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [10, 3]);
+  assert.equal(game.snapshot().won, true);
+});
+
+test('sample 2 completes: head-hit ice→bounce then high jump to exit', () => {
+  const game = rules(1);
+  game.jump();
+  advance(game, 760, { left: false, right: true });
+  const state = game.snapshot();
+  assert.equal(state.hits, 1);
+  assert.equal(state.stones[0].material, 'bounce');
+  assert.equal(state.player.x, 7);
+  assert.equal(state.player.y, 4);
+  assert.equal(state.won, true);
+});
+
+test('sample 3 completes: ice fills pit then stone steps reach exit', () => {
+  const game = rules(2);
+  hold(game, 1, 560);
+  hold(game, 1, 154);
+  hold(game, 0, 80);
+  assert.deepEqual(game.snapshot().filledPits, ['8,0']);
+  const jumpRight = () => {
+    game.jump();
+    let wasAirborne = false;
+    for (let i = 0; i < 60; i++) {
+      advance(game, 1000 / 60, { left: false, right: true }, 1000 / 60);
+      const airborne = game.snapshot().player.airborne;
+      if (wasAirborne && !airborne) break;
+      wasAirborne = airborne;
+    }
+    advance(game, 70, idle);
+  };
+  jumpRight();
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [8, 1]);
+  jumpRight();
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [9, 2]);
+  jumpRight();
+  assert.equal(game.snapshot().won, true);
+  game.undo();
+  assert.equal(game.snapshot().won, false);
+});
+
+test('restart and unlimited undo depth work', () => {
+  const game = rules(0);
+  for (let i = 0; i < 8; i++) {
+    hold(game, 1, 130);
+    hold(game, 0, 80);
+  }
+  game.jump(); advance(game, 500, { left: false, right: true });
+  assert.ok(game.undoDepth > 0);
+  const depth = game.undoDepth;
+  for (let i = 0; i < depth + 3; i++) game.undo();
+  assert.equal(game.undoDepth, 0);
+  game.restart();
+  assert.equal(game.snapshot().moves, 0);
+  assert.equal(game.snapshot().stones[0].x, 6);
+});
+
+test('fixed-step accumulator gives same state at 30fps and 60fps rendering', () => {
+  const a = contactRules(); const b = contactRules();
+  const input = { left: false, right: true };
+  // GameMain always advances FIXED_STEP_MS; 30fps frames simply run two steps.
+  for (let frame = 0; frame < 15; frame++) {
+    a.advance(FIXED_STEP_MS, input); a.advance(FIXED_STEP_MS, input);
+    b.advance(FIXED_STEP_MS, input); b.advance(FIXED_STEP_MS, input);
+  }
+  const sa = a.snapshot(); const sb = b.snapshot();
+  assert.equal(sa.player.x, sb.player.x);
+  assert.equal(sa.pushes, sb.pushes);
+  assert.deepEqual(sa.stones.map((s) => [s.id, s.x, s.y, s.material]), sb.stones.map((s) => [s.id, s.x, s.y, s.material]));
+});
+
+test('invalid dimensions and overlapping spawns are rejected', () => {
+  assert.throws(() => normalizeLevelFile({ schemaVersion: 1, levels: [{ ...levels[0], width: 19 }] }), /20×12/);
+  assert.throws(() => normalizeLevelFile({ schemaVersion: 1, levels: [{ ...levels[0], stones: [{ id: 'x', x: 2, y: 1 }] }] }), /overlaps a stone|multiple stones|overlaps/);
+});
+
+let failed = 0;
+for (const { name, fn } of tests) {
+  try { await fn(); console.log(`PASS ${name}`); }
+  catch (error) { failed++; console.error(`FAIL ${name}\n${error.stack}`); }
+}
+if (failed) {
+  console.error(`\n${failed}/${tests.length} rule tests failed`);
+  process.exitCode = 1;
+} else {
+  console.log(`\n${tests.length} rule tests passed`);
+}

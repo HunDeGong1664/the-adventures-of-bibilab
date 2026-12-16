@@ -1,0 +1,23 @@
+# Cocos Creator generated/local files
+library/
+temp/
+local/
+build/
+profiles/v2/packages/preview.json
+.creator/
+native/
+
+# Node verification tooling
+node_modules/
+.tmp/
+*.log
+
+# Editor/OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# WeChat DevTools local/private settings (never commit keys)
+project.private.config.json
+miniprogram_npm/

@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "levels": [
+    {
+      "schemaVersion": 1,
+      "id": "sample-01-two-stone-steps",
+      "name": "两级石阶·机制样例",
+      "source": "mechanism-sample",
+      "width": 20,
+      "height": 12,
+      "objective": { "type": "fill-pits-and-exit" },
+      "tiles": [
+        { "x": 0, "y": 0, "type": "wall" }, { "x": 19, "y": 0, "type": "wall" },
+        { "x": 0, "y": 1, "type": "wall" }, { "x": 19, "y": 1, "type": "wall" },
+        { "x": 1, "y": 0, "type": "ground" }, { "x": 2, "y": 0, "type": "ground" },
+        { "x": 3, "y": 0, "type": "ground" }, { "x": 4, "y": 0, "type": "ground" },
+        { "x": 5, "y": 0, "type": "ground" }, { "x": 6, "y": 0, "type": "ground" },
+        { "x": 7, "y": 0, "type": "pit" },
+        { "x": 8, "y": 0, "type": "ground" }, { "x": 9, "y": 0, "type": "ground" },
+        { "x": 10, "y": 0, "type": "ground" }, { "x": 11, "y": 0, "type": "ground" },
+        { "x": 12, "y": 0, "type": "ground" }, { "x": 13, "y": 0, "type": "ground" },
+        { "x": 14, "y": 0, "type": "ground" }, { "x": 15, "y": 0, "type": "ground" },
+        { "x": 16, "y": 0, "type": "ground" }, { "x": 17, "y": 0, "type": "ground" },
+        { "x": 18, "y": 0, "type": "ground" },
+        { "x": 10, "y": 2, "type": "ground" }, { "x": 11, "y": 2, "type": "ground" },
+        { "x": 12, "y": 2, "type": "ground" },
+        { "x": 10, "y": 3, "type": "exit" }
+      ],
+      "player": { "x": 2, "y": 1 },
+      "exit": { "x": 10, "y": 3 },
+      "stones": [
+        { "id": "base", "x": 6, "y": 1, "material": "normal" },
+        { "id": "step", "x": 8, "y": 1, "material": "normal", "awake": true }
+      ],
+      "hints": [
+        "机制样例，非原关复刻：把 base 向右推入 x=7 的坑，形成第一级。",
+        "x=8 的 step 是第二级；依次跳上坑中石座、step 和 x=10 的出口平台。",
+        "贴住石块按住方向 150ms 才推动；轻碰或短按不推。"
+      ],
+      "metadata": { "world": "S1", "order": 1, "originalLevelId": null }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "sample-02-bounce-high-platform",
+      "name": "弹石高台·机制样例",
+      "source": "mechanism-sample",
+      "width": 20,
+      "height": 12,
+      "objective": { "type": "exit-only" },
+      "tiles": [
+        { "x": 0, "y": 0, "type": "wall" }, { "x": 19, "y": 0, "type": "wall" },
+        { "x": 0, "y": 1, "type": "wall" }, { "x": 19, "y": 1, "type": "wall" },
+        { "x": 1, "y": 0, "type": "ground" }, { "x": 2, "y": 0, "type": "ground" },
+        { "x": 3, "y": 0, "type": "ground" }, { "x": 4, "y": 0, "type": "ground" },
+        { "x": 5, "y": 0, "type": "ground" }, { "x": 6, "y": 0, "type": "ground" },
+        { "x": 7, "y": 0, "type": "ground" }, { "x": 8, "y": 0, "type": "ground" },
+        { "x": 9, "y": 0, "type": "ground" }, { "x": 10, "y": 0, "type": "ground" },
+        { "x": 11, "y": 0, "type": "ground" }, { "x": 12, "y": 0, "type": "ground" },
+        { "x": 13, "y": 0, "type": "ground" }, { "x": 14, "y": 0, "type": "ground" },
+        { "x": 15, "y": 0, "type": "ground" }, { "x": 16, "y": 0, "type": "ground" },
+        { "x": 17, "y": 0, "type": "ground" }, { "x": 18, "y": 0, "type": "ground" },
+        { "x": 5, "y": 3, "type": "ground" }, { "x": 6, "y": 3, "type": "ground" },
+        { "x": 7, "y": 3, "type": "ground" }, { "x": 8, "y": 3, "type": "ground" },
+        { "x": 9, "y": 3, "type": "ground" }, { "x": 10, "y": 3, "type": "ground" }
+      ],
+      "player": { "x": 3, "y": 1 },
+      "exit": { "x": 7, "y": 4 },
+      "stones": [
+        { "id": "hit-stone", "x": 3, "y": 2, "material": "ice" }
+      ],
+      "hints": [
+        "机制样例，非原关复刻：在石块下方起跳顶击，循环 普通→冰→弹→普通。",
+        "初始为冰，顶一次变弹；本次起跳获得高跳，可登上右侧三格高台。",
+        "也可利用弹石落地后的二次高跳。本关无坑，只需到 E。"
+      ],
+      "metadata": { "world": "S1", "order": 2, "originalLevelId": null }
+    },
+    {
+      "schemaVersion": 1,
+      "id": "sample-03-ice-pit-tower",
+      "name": "冰径叠塔·机制样例",
+      "source": "mechanism-sample",
+      "width": 20,
+      "height": 12,
+      "objective": { "type": "fill-pits-and-exit" },
+      "tiles": [
+        { "x": 0, "y": 0, "type": "wall" }, { "x": 19, "y": 0, "type": "wall" },
+        { "x": 0, "y": 1, "type": "wall" }, { "x": 19, "y": 1, "type": "wall" },
+        { "x": 1, "y": 0, "type": "ground" }, { "x": 2, "y": 0, "type": "ground" },
+        { "x": 3, "y": 0, "type": "ground" }, { "x": 4, "y": 0, "type": "ground" },
+        { "x": 5, "y": 0, "type": "ground" }, { "x": 6, "y": 0, "type": "ground" },
+        { "x": 7, "y": 0, "type": "ground" }, { "x": 8, "y": 0, "type": "pit" },
+        { "x": 9, "y": 0, "type": "ground" }, { "x": 10, "y": 0, "type": "ground" },
+        { "x": 11, "y": 0, "type": "ground" }, { "x": 12, "y": 0, "type": "ground" },
+        { "x": 13, "y": 0, "type": "ground" }, { "x": 14, "y": 0, "type": "ground" },
+        { "x": 15, "y": 0, "type": "ground" }, { "x": 16, "y": 0, "type": "ground" },
+        { "x": 17, "y": 0, "type": "ground" }, { "x": 18, "y": 0, "type": "ground" },
+        { "x": 10, "y": 2, "type": "ground" }, { "x": 11, "y": 2, "type": "ground" },
+        { "x": 12, "y": 2, "type": "ground" },
+        { "x": 10, "y": 3, "type": "exit" }
+      ],
+      "player": { "x": 2, "y": 1 },
+      "exit": { "x": 10, "y": 3 },
+      "stones": [
+        { "id": "ice-stone", "x": 5, "y": 1, "material": "ice" },
+        { "id": "tower-base", "x": 9, "y": 1, "material": "normal" },
+        { "id": "tower-top", "x": 12, "y": 1, "material": "bounce" }
+      ],
+      "hints": [
+        "机制样例，非原关复刻：推动冰石，让它滑入 x=8 的坑形成底座。",
+        "x=9 的普通石是第二级；也可顶击右侧弹石，用高跳登上 x=10 的出口。",
+        "需填平坑并到达 E；撤销会回退整次滑行与落石。"
+      ],
+      "metadata": { "world": "S1", "order": 3, "originalLevelId": null }
+    }
+  ]
+}

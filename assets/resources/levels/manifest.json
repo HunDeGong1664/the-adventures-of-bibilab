@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "grid": { "width": 20, "height": 12 },
+  "sampleFile": "levels/samples",
+  "formalFile": "levels/formal",
+  "notes": "正式 20 关由产品提供。以下仅为接入槽位，不是关卡设计；S1/S2 与磁石预览的最终分配以产品数据为准。当前可玩的三关是 mechanism-sample，不是旧版复刻。",
+  "formalSlots": [
+    { "id": "S1-01", "world": "S1", "order": 1, "status": "waiting-for-level-data" },
+    { "id": "S1-02", "world": "S1", "order": 2, "status": "waiting-for-level-data" },
+    { "id": "S1-03", "world": "S1", "order": 3, "status": "waiting-for-level-data" },
+    { "id": "S1-04", "world": "S1", "order": 4, "status": "waiting-for-level-data" },
+    { "id": "S1-05", "world": "S1", "order": 5, "status": "waiting-for-level-data" },
+    { "id": "S1-06", "world": "S1", "order": 6, "status": "waiting-for-level-data" },
+    { "id": "S1-07", "world": "S1", "order": 7, "status": "waiting-for-level-data" },
+    { "id": "S1-08", "world": "S1", "order": 8, "status": "waiting-for-level-data" },
+    { "id": "S1-09", "world": "S1", "order": 9, "status": "waiting-for-level-data" },
+    { "id": "S1-10", "world": "S1", "order": 10, "status": "waiting-for-level-data" },
+    { "id": "S2-01", "world": "S2", "order": 11, "status": "waiting-for-level-data" },
+    { "id": "S2-02", "world": "S2", "order": 12, "status": "waiting-for-level-data" },
+    { "id": "S2-03", "world": "S2", "order": 13, "status": "waiting-for-level-data" },
+    { "id": "S2-04", "world": "S2", "order": 14, "status": "waiting-for-level-data" },
+    { "id": "S2-05", "world": "S2", "order": 15, "status": "waiting-for-level-data" },
+    { "id": "S2-06", "world": "S2", "order": 16, "status": "waiting-for-level-data" },
+    { "id": "S2-07", "world": "S2", "order": 17, "status": "waiting-for-level-data" },
+    { "id": "S2-08", "world": "S2", "order": 18, "status": "waiting-for-level-data" },
+    { "id": "S2-09", "world": "S2", "order": 19, "status": "waiting-for-level-data" },
+    { "id": "S2-10", "world": "S2", "order": 20, "status": "waiting-for-level-data" },
+    { "id": "magnet-preview", "world": "preview", "order": 21, "status": "waiting-for-level-data", "sourceFile": "levels/formal" }
+  ]
+}

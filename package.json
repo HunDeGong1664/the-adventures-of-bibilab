@@ -1,0 +1,23 @@
+{
+  "name": "bibilab-stone-spirit",
+  "uuid": "8e37c2a4-6f91-4d58-9a72-0c4e6b1d85f3",
+  "version": "0.5.0",
+  "creator": {
+    "version": "3.8.8"
+  },
+  "type": "3d",
+  "scripts": {
+    "test:rules": "node tools/run-rule-tests.mjs",
+    "typecheck": "tsc -p tsconfig.rules.json --noEmit",
+    "check:levels": "node tools/check-levels.mjs",
+    "check:scene": "node tools/check-scene.mjs",
+    "typecheck:cocos": "tsc -p tsconfig.cocos-check.json --noEmit",
+    "check:wechat-budget": "node tools/check-wechat-budget.mjs",
+    "verify": "npm run check:levels && npm run check:scene && npm run typecheck && npm run typecheck:cocos && npm run test:rules"
+  },
+  "devDependencies": {
+    "@cocos/creator-types": "3.8.8",
+    "ajv": "^8.17.1",
+    "typescript": "5.4.5"
+  }
+}

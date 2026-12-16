@@ -1,0 +1,21 @@
+{
+  "__version__": "1.0.4",
+  "script": {
+    "useDefineForClassFields": false,
+    "allowDeclareFields": false
+  },
+  "general": {
+    "designResolution": {
+      "width": 960,
+      "height": 540,
+      "fitWidth": false,
+      "fitHeight": true
+    }
+  },
+  "layer": [
+    {
+      "name": "UI_2D",
+      "value": 33554432
+    }
+  ]
+}

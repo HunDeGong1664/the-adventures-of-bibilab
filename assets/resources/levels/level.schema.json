@@ -1,0 +1,127 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/HunDeGong1664/the-adventures-of-bibilab/levels/level.schema.json",
+  "title": "小石灵 v0.5 level file",
+  "description": "20×12 grid. x increases right, y increases up. rows are top-to-bottom (row 0 = y=11). P/E/S/I/B may be used in rows; explicit player/exit/stones are recommended for product data. Formal 20 levels are intentionally not supplied by engineering.",
+  "type": "object",
+  "required": ["schemaVersion", "levels"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "levels": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/level" }
+    }
+  },
+  "$defs": {
+    "point": {
+      "type": "object",
+      "required": ["x", "y"],
+      "properties": {
+        "x": { "type": "integer", "minimum": 0, "maximum": 19 },
+        "y": { "type": "integer", "minimum": 0, "maximum": 11 }
+      }
+    },
+    "level": {
+      "type": "object",
+      "additionalProperties": true,
+      "required": ["schemaVersion", "id", "name", "source", "width", "height", "stones"],
+      "properties": {
+        "schemaVersion": { "const": 1 },
+        "id": { "type": "string", "minLength": 1 },
+        "name": { "type": "string", "minLength": 1 },
+        "source": {
+          "enum": ["original-port", "mechanism-sample", "product-data"],
+          "description": "original-port requires metadata.originalLevelId. mechanism-sample must not be reported as a faithful port."
+        },
+        "width": { "const": 20 },
+        "height": { "const": 12 },
+        "rows": {
+          "type": "array",
+          "minItems": 12,
+          "maxItems": 12,
+          "items": {
+            "type": "string",
+            "minLength": 20,
+            "maxLength": 20,
+            "pattern": "^[.#VXPESIB]+$",
+            "description": "Allowed chars: . # V X P E S I B; exactly 20 characters."
+          }
+        },
+        "tiles": {
+          "type": "array",
+          "description": "Sparse non-empty tiles; later entries override cells from rows.",
+          "items": {
+            "allOf": [
+              { "$ref": "#/$defs/point" },
+              {
+                "type": "object",
+                "required": ["type"],
+                "properties": {
+                  "type": { "enum": ["empty", "ground", "pit", "wall", "exit"] }
+                }
+              }
+            ]
+          }
+        },
+        "player": { "$ref": "#/$defs/point" },
+        "exit": { "$ref": "#/$defs/point" },
+        "stones": {
+          "type": "array",
+          "items": {
+            "allOf": [
+              { "$ref": "#/$defs/point" },
+              {
+                "type": "object",
+                "required": ["id"],
+                "properties": {
+                  "id": { "type": "string", "minLength": 1 },
+                  "material": { "enum": ["normal", "ice", "bounce"], "default": "normal" },
+                  "awake": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "False keeps designer-placed overhead stones from falling until pushed/hit/support changes. True applies gravity immediately."
+                  }
+                }
+              }
+            ]
+          }
+        },
+        "objective": {
+          "type": "object",
+          "properties": {
+            "type": {
+              "enum": ["fill-pits-and-exit", "exit-only"],
+              "default": "fill-pits-and-exit",
+              "description": "fill-pits-and-exit is the sample rule assumption, not confirmed original behavior."
+            }
+          }
+        },
+        "hints": { "type": "array", "items": { "type": "string" } },
+        "metadata": {
+          "type": "object",
+          "properties": {
+            "world": { "enum": ["S1", "S2"] },
+            "order": { "type": "integer", "minimum": 1, "maximum": 20 },
+            "magneticPreview": { "type": "boolean", "default": false },
+            "originalLevelId": { "type": ["string", "null"] }
+          },
+          "additionalProperties": true
+        }
+      },
+      "anyOf": [
+        {
+          "properties": { "rows": { "type": "array" } },
+          "required": ["rows"]
+        },
+        {
+          "properties": {
+            "tiles": { "type": "array" },
+            "player": { "$ref": "#/$defs/point" },
+            "exit": { "$ref": "#/$defs/point" }
+          },
+          "required": ["tiles", "player", "exit"]
+        }
+      ]
+    }
+  }
+}
