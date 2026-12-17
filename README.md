@@ -1,10 +1,10 @@
-# the-adventures-of-bibilab
+# 快来推石头
 
 A game about the growth and adventure of Banana Cat.
 
-## 小石灵 v0.5（Cocos Creator 3.8 LTS）
+## 快来推石头 v0.5（Cocos Creator 3.8 LTS）
 
-本分支是微信小游戏《小石灵》v0.5 的 Cocos 工程与核心手感基线。产品交付的 **L001–L020 共 20 关已接入** `formal.json` 和 manifest；`samples.json` 中原有三关继续保留为规则回归样例，均明确标记为 `mechanism-sample`，**不是原关复刻**。产品原始 JSON/说明保存在 `tools/product-data/`，导入脚本可重复生成正式关卡数据。
+本分支是微信小游戏《快来推石头》v0.5 的 Cocos 工程与核心手感基线，角色名仍为「小石灵」。产品交付的 **L001–L020 共 20 关已接入** `formal.json` 和 manifest；`samples.json` 中原有三关继续保留为规则回归样例，均明确标记为 `mechanism-sample`，**不是原关复刻**。产品原始 JSON/说明保存在 `tools/product-data/`，导入脚本可重复生成正式关卡数据。
 
 ### 运行
 
