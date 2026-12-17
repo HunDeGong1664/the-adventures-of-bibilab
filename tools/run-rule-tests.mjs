@@ -5,7 +5,7 @@ import ts from 'typescript';
 
 await compile();
 const require = createRequire(import.meta.url);
-const { normalizeLevelFile } = require('../.tmp/rules/core/LevelLoader.js');
+const { normalizeLevel, normalizeLevelFile } = require('../.tmp/rules/core/LevelLoader.js');
 const { GameRules } = require('../.tmp/rules/core/GameRules.js');
 const { FIXED_STEP_MS } = require('../.tmp/rules/core/LevelTypes.js');
 
@@ -388,6 +388,19 @@ test('fixed-step accumulator gives same state at 30fps and 60fps rendering', () 
   assert.equal(sa.player.x, sb.player.x);
   assert.equal(sa.pushes, sb.pushes);
   assert.deepEqual(sa.stones.map((s) => [s.id, s.x, s.y, s.material]), sb.stones.map((s) => [s.id, s.x, s.y, s.material]));
+});
+
+test('row validation reports level, grid line, actual length and preview', () => {
+  const invalid = structuredClone(formalLevels[0]);
+  invalid.rows[0] = `${invalid.rows[0]} `;
+  assert.throws(
+    () => normalizeLevel(invalid),
+    (error) => error.name === 'LevelValidationError'
+      && /L001/.test(error.message)
+      && /row 0 \(grid line 1\)/.test(error.message)
+      && /actual length=21/.test(error.message)
+      && /preview=/.test(error.message),
+  );
 });
 
 test('invalid dimensions and overlapping spawns are rejected', () => {

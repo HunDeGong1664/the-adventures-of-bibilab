@@ -40,6 +40,8 @@ assert.equal(await exists('../assets/resources.meta'), false);
 assert.equal(await exists('../assets/resources/levels/samples.json'), false);
 assert.equal(await exists('../assets/level-data/samples.json'), false, 'samples must not be in a buildable bundle');
 assert.equal(await exists('../assets/level-data/level.schema.json'), false);
+assert.equal(await exists('../assets/level-data/formal.txt'), true, 'runtime must load raw TextAsset source');
+assert.equal(await exists('../assets/level-data/formal.txt.meta'), true);
 
 const bytes = async (path) => (await stat(new URL(path, import.meta.url))).size;
 const formalBytes = await bytes('../assets/level-data/formal.json');

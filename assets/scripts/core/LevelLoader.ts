@@ -94,11 +94,24 @@ export function normalizeLevel(input: unknown): LevelData {
     if (!Array.isArray(rows) || rows.length !== GRID_HEIGHT) {
       throw new LevelValidationError(id, `rows must contain exactly ${GRID_HEIGHT} strings`);
     }
-    rows.forEach((row, rowIndex) => {
-      if (typeof row !== 'string' || [...row].length !== GRID_WIDTH) {
-        throw new LevelValidationError(id, `row ${rowIndex} must contain exactly ${GRID_WIDTH} characters`);
+    rows.forEach((rowValue, rowIndex) => {
+      if (typeof rowValue !== 'string') {
+        throw new LevelValidationError(id, `row ${rowIndex} (grid line ${rowIndex + 1}) must be a string; actual type=${typeof rowValue}`);
       }
-      [...row].forEach((char, x) => {
+      const row = rowValue;
+      if (row.length !== GRID_WIDTH) {
+        const preview = JSON.stringify(row.slice(0, 40));
+        const codeList: number[] = [];
+        for (let index = 0; index < Math.min(row.length, 24); index++) codeList.push(row.charCodeAt(index));
+        const codes = codeList.join(',');
+        throw new LevelValidationError(
+          id,
+          `row ${rowIndex} (grid line ${rowIndex + 1}) must contain exactly ${GRID_WIDTH} characters; `
+          + `actual length=${row.length}; preview=${preview}; charCodes=${codes}`,
+        );
+      }
+      for (let x = 0; x < GRID_WIDTH; x++) {
+        const char = row.charAt(x);
         const type = TILE_CHARS[char];
         if (!type) throw new LevelValidationError(id, `unknown row character "${char}" at row ${rowIndex}, x=${x}`);
         const y = GRID_HEIGHT - 1 - rowIndex;
@@ -116,7 +129,7 @@ export function normalizeLevel(input: unknown): LevelData {
         if (type === 'ground' || type === 'wall' || type === 'pit' || type === 'exit') {
           occupiedRows.add(cellKey(x, y));
         }
-      });
+      }
     });
   }
 
@@ -260,7 +273,7 @@ export function normalizeLevelFile(input: unknown, sourceName = 'level file'): L
 export function parseLevelFileJson(text: string, sourceName?: string): LevelData[] {
   let input: unknown;
   try {
-    input = JSON.parse(text);
+    input = JSON.parse(text.charCodeAt(0) === 0xFEFF ? text.slice(1) : text);
   } catch (error) {
     throw new Error(`${sourceName ?? 'level file'}: invalid JSON: ${(error as Error).message}`);
   }

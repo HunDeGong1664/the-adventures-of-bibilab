@@ -136,12 +136,22 @@ npm run check:wechat-budget -- build/wechatgame
 
 `separateEngine` 暂不启用。Cocos 3.8 官方文档明确：引擎插件只支持内置引擎和非调试构建，需在微信后台/工具中添加 CocosCreator 插件；**按微信现行规则，引擎代码仍会计算在首包包体中**，所以不能把它当作达到 3.6MiB 的确定性手段。它的主要收益是玩家已缓存公共引擎时减少下载和首次启动耗时，同时引入插件授权、基础库版本和首次下载公共插件的依赖；是否启用可在包体达标后单独做启动/审核评估。参考：[引擎插件说明](https://docs.cocos.com/creator/3.8/manual/zh/editor/publish/wechatgame-plugin.html)。
 
+#### 启动停在“关卡加载失败”的修复（2026-12-17）
+
+微信 Console 已确认 `LoadScene main.scene` 成功、`level-data` Bundle 加载成功，异常为 `[level:L001] row 0 must contain exactly 20 characters`，所以不是空场景、相机或分包不存在。静态检查也确认：`main.scene` 是启动场景，Canvas/GameMain 激活，脚本 UUID 与压缩类名匹配，UICamera 的 visibility/clearColor 正常。
+
+当前仓库的 `formal.json` 已逐关检查：**20 关 × 12 行 × 20 字符，共 240 行**；无 BOM、CR、Tab、全角空格或行尾附加字符，并逐字符等于产品 grid 的 `F→# / W→X / P→V` 映射。`formal.json` 的 SHA-256 为 `cc624b6550dc27584331f05adad3048e1d127aa424d13edbd59bcc591205ce0f`，par 总和仍为 190。没有为通过校验修改任何关卡布局。
+
+为规避 Creator/微信构建缓存中 `JsonAsset` 对大型嵌套字符串数组的反序列化差异，运行时现在从同一 Bundle 读取 **`formal.txt` 原始文本**，`JSON.parse` 后再执行同一套严格校验；`formal.txt` 与 `formal.json` 由导入脚本生成且逐字节一致。manifest 仍按 JsonAsset 读取。`verify` 会同时验证两份数据、实际运行时文本解析、20 关逐行产品映射，以及错误文案中的 ID/行号/实际长度/预览。`check:wechat-budget` 在构建产物中找到 `formal.json/txt` 时也会直接检查 20×12；若 Creator 合并/序列化后没有原文件名，会明确提示，而不是假装已扫描。
+
+`GameMain` 在 `onLoad` 创建标题、状态和操作提示，在 `start` 显示“正在加载关卡数据…”后再加载；`onLoad / start / bundle loaded / formal text loaded / level loaded` 均有 `[Bibilab]` 日志。失败时屏幕会显示“关卡数据错误/加载失败”、关卡 ID、行号（从 0 开始，另附 grid line 从 1 开始）、实际长度、前 40 字符预览和字符码，同时 `console.error` 保留完整异常。
+
 #### Windows 本地重建与验收（必须执行）
 
 1. 用 **Cocos Creator 3.8.8** 打开本工程，等待资源数据库刷新；若提示升级/保存 `.meta`，先检查只涉及 `level-data` 的 Bundle 配置，不要让编辑器改关卡内容。
 2. **项目 → 项目设置 → 功能裁剪**：确认只勾选上述模块，尤其取消 3D、物理、粒子、骨骼/Spine/DragonBones、Video、WebView、TiledMap、Profiler。做一次编辑器预览，确认首屏和第 1 关能显示；若报缺少模块，按报错只补必要模块并记录。
 3. 打开 **项目 → 构建发布 → 微信小游戏**：AppID 使用 `wx0974c1e1c2d81033`；**取消“调试模式”和“Source Maps”**，启用 MD5 缓存（如面板有）；主包压缩类型为“合并依赖”；不要勾选“分离引擎”；确认 `level-data` 的 Bundle 压缩类型为“小游戏分包”。
-4. 删除/备份旧的 `build/wechatgame` 后重新构建，避免微信工具继续读取旧调试产物。微信开发者工具导入**新生成的 `build/wechatgame` 目录**，不要只刷新旧项目；确认 `game.json` 的 `subpackages` 含 `level-data`，首屏后能进入 L001，再切一关验证 Bundle 读取。
+4. 删除/备份旧的 `build/wechatgame` 后重新构建，避免微信工具继续读取旧调试产物。若仍出现与源文件不符的 row 长度，关闭 Creator 后清理本工程 `temp/asset-db` 与 `library`（它们是可重建缓存，不是源文件），再重新打开工程并构建；不要删除 `assets`、`settings` 或 `tools/product-data`。微信开发者工具导入**新生成的 `build/wechatgame` 目录**，不要只刷新旧项目；必要时在工具中选择“清缓存 → 全部清除”后重新编译。确认 `game.json` 的 `subpackages` 含 `level-data`，Console 依次出现 `[Bibilab] bundle loaded`、`formal text loaded`、`level loaded: 20 levels`，首屏后能进入 L001，再切一关验证。
 5. 在本仓库 Git Bash/WSL 或有 Node 的终端执行：
 
    ```bash

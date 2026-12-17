@@ -21,13 +21,16 @@ if (diagnostics.length || emit.emitSkipped) {
   process.exit(1);
 }
 
-const { normalizeLevelFile } = require('../.tmp/rules/core/LevelLoader.js');
+const { normalizeLevelFile, parseLevelFileJson } = require('../.tmp/rules/core/LevelLoader.js');
 const { validateManifest } = require('../.tmp/rules/core/LevelManifest.js');
 const readJson = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
 
 const samplesJson = await readJson('./test-data/samples.json');
 const formalJson = await readJson('../assets/level-data/formal.json');
+const formalText = await readFile(new URL('../assets/level-data/formal.txt', import.meta.url), 'utf8');
+const formalJsonText = await readFile(new URL('../assets/level-data/formal.json', import.meta.url), 'utf8');
 const manifestJson = await readJson('../assets/level-data/manifest.json');
+assert.equal(formalText, formalJsonText, 'formal.txt and formal.json must be byte-identical runtime/source representations');
 const product = await readJson('./product-data/levels-v0.5.json');
 const schema = await readJson('./level.schema.json');
 assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
@@ -41,6 +44,8 @@ for (const [name, json] of [['samples.json', samplesJson], ['formal.json', forma
 
 const samples = normalizeLevelFile(samplesJson, 'samples.json');
 const formal = normalizeLevelFile(formalJson, 'formal.json');
+const formalFromText = parseLevelFileJson(formalText, 'formal.txt');
+assert.deepEqual(formalFromText.map((level) => level.rows), formal.map((level) => level.rows));
 const manifest = validateManifest(manifestJson);
 assert.equal(samples.length, 3, 'three mechanism samples remain for rule regression');
 assert.equal(formal.length, 20, 'all 20 product levels must be imported');
@@ -81,6 +86,14 @@ for (let index = 0; index < product.levels.length; index++) {
         : tileFromProduct[char];
       assert.equal(actual, expected, `${label}: tile (${x},${productY})`);
     });
+  });
+  assert.equal(level.rows.length, 12, `${label}: runtime rows count`);
+  assert.deepEqual(level.rows, formalJson.levels[index].rows, `${label}: rows changed during normalization`);
+  source.grid.forEach((productRow, rowIndex) => {
+    assert.equal(productRow.length, 20, `${label}: product source row ${rowIndex}`);
+    assert.equal(level.rows[rowIndex].length, 20, `${label}: packaged row ${rowIndex} length`);
+    assert.equal(level.rows[rowIndex], productRow.replaceAll('F', '#').replaceAll('W', 'X').replaceAll('P', 'V'), `${label}: packaged row ${rowIndex} differs from product mapping`);
+    assert.doesNotMatch(level.rows[rowIndex], /[\r\t\uFEFF\u3000]/, `${label}: invisible/full-width character in row ${rowIndex}`);
   });
   source.stones.forEach((stone, stoneIndex) => {
     const actual = level.stones[stoneIndex];

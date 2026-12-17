@@ -86,7 +86,11 @@ const formal = {
   productMeta: source.meta,
   levels: formalLevels,
 };
-await writeFile(path.join(root, 'assets/level-data/formal.json'), `${JSON.stringify(formal, null, 2)}\n`);
+const formalText = `${JSON.stringify(formal, null, 2)}\n`;
+await writeFile(path.join(root, 'assets/level-data/formal.json'), formalText);
+// TextAsset avoids JsonAsset deserialization changing large nested string
+// arrays in some Creator/WeChat build caches. Bytes are identical by check.
+await writeFile(path.join(root, 'assets/level-data/formal.txt'), formalText);
 
 const manifest = {
   schemaVersion: 1,

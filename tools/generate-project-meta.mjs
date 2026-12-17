@@ -49,6 +49,7 @@ const ids = {
   'assets/scripts/render/GridRenderer.ts': 'f05c1a10-7c42-4f4a-9a5e-0c50a5000008',
   'assets/level-data/formal.json': 'a05c1a10-7c42-4f4a-9a5e-0c50a5000002',
   'assets/level-data/manifest.json': 'a05c1a10-7c42-4f4a-9a5e-0c50a5000003',
+  'assets/level-data/formal.txt': 'a05c1a10-7c42-4f4a-9a5e-0c50a5000005',
   'assets/scenes/main.scene': 'c05c1a10-7c42-4f4a-9a5e-0c50a5000001',
 };
 

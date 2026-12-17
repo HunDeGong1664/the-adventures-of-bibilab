@@ -15,11 +15,12 @@ import {
   Layers,
   Node,
   ResolutionPolicy,
+  TextAsset,
   UITransform,
   view,
 } from 'cc';
 import { GameRules } from './core/GameRules';
-import { normalizeLevelFile } from './core/LevelLoader';
+import { LevelValidationError, parseLevelFileJson } from './core/LevelLoader';
 import { validateManifest } from './core/LevelManifest';
 import { FIXED_STEP_MS, InputState, LevelData, LevelManifest, WorldState } from './core/LevelTypes';
 import { TouchControls } from './input/TouchControls';
@@ -65,6 +66,7 @@ export class GameMain extends Component {
   private errorText = '';
 
   onLoad(): void {
+    console.log('[Bibilab] onLoad: startup scene and GameMain component are active');
     view.setDesignResolutionSize(960, 540, ResolutionPolicy.SHOW_ALL);
     const quality = detectQuality();
     this.compactControls = quality === 'low';
@@ -83,6 +85,8 @@ export class GameMain extends Component {
     this.statusLabel = makeLabel(this.node, 'hud-status', 0, 211, 700, 16);
     this.hintLabel = makeLabel(this.node, 'hud-hint', 0, -198, 700, 15);
     this.hintLabel.color = new Color(181, 198, 211, 255);
+    this.statusLabel.string = '正在加载关卡数据…';
+    this.hintLabel.string = '小石灵 v0.5';
 
     const controlsNode = new Node('controls');
     controlsNode.layer = Layers.Enum.UI_2D;
@@ -105,6 +109,11 @@ export class GameMain extends Component {
     game.on(Game.EVENT_HIDE, this.onHide, this);
     view.setResizeCallback(this.onResize);
     this.layout();
+  }
+
+  start(): void {
+    console.log('[Bibilab] start: visible loading UI ready; loading level-data bundle');
+    this.statusLabel.string = '正在加载关卡数据…';
     void this.loadLevels();
   }
 
@@ -135,29 +144,48 @@ export class GameMain extends Component {
     const top = safe.y + safe.height;
     const bottom = safe.y;
     this.titleLabel.node.setPosition(0, top - 25, 0);
-    this.statusLabel.node.setPosition(0, top - 51, 0);
-    this.hintLabel.node.setPosition(0, Math.max(-198, bottom + 74), 0);
+    if (this.errorText) {
+      this.statusLabel.node.setPosition(0, 40, 0);
+      this.hintLabel.node.setPosition(0, -80, 0);
+    } else {
+      this.statusLabel.node.setPosition(0, top - 51, 0);
+      this.hintLabel.node.setPosition(0, Math.max(-198, bottom + 74), 0);
+    }
   }
 
   private async loadLevels(): Promise<void> {
     try {
       const bundle = await this.loadLevelBundle();
-      const [manifestAsset, formalAsset] = await Promise.all([
-        this.loadJson(bundle, 'manifest'),
-        this.loadJson(bundle, 'formal'),
-      ]);
+      console.log('[Bibilab] bundle loaded: level-data');
+      const manifestAsset = await this.loadJson(bundle, 'manifest');
+      const formalText = await this.loadText(bundle, 'formal');
+      console.log(`[Bibilab] formal text loaded: ${formalText.text.length} UTF-16 code units`);
       this.manifest = validateManifest(manifestAsset.json);
-      this.levels = normalizeLevelFile(formalAsset.json, 'formal.json');
+      this.levels = parseLevelFileJson(formalText.text, 'formal.txt');
       this.loading = false;
       this.loadLevel(0);
+      console.log(`[Bibilab] level loaded: ${this.levels.length} levels; showing ${this.levels[0]?.id}`);
     } catch (error) {
-      this.loading = false;
-      this.errorText = `关卡加载失败: ${(error as Error).message}`;
-      this.titleLabel.string = '小石灵 v0.5';
-      this.statusLabel.string = this.errorText;
-      this.hintLabel.string = '请检查 level-data 微信分包是否已构建并正确加载。';
-      console.error(this.errorText, error);
+      this.showStartupError(error);
     }
+  }
+
+  private showStartupError(error: unknown): void {
+    this.loading = false;
+    const detail = error instanceof Error ? error.message : String(error);
+    const isValidation = error instanceof LevelValidationError || /^\[level:/.test(detail);
+    this.errorText = isValidation ? `关卡数据错误: ${detail}` : `关卡加载失败: ${detail}`;
+    this.titleLabel.string = '小石灵 v0.5 — 启动诊断';
+    this.statusLabel.string = this.errorText;
+    this.statusLabel.node.setPosition(0, 40, 0);
+    this.statusLabel.getComponent(UITransform)?.setContentSize(860, 150);
+    this.hintLabel.string = isValidation
+      ? '请保留此屏并反馈关卡 ID、行号、实际长度和字符预览；不要改关卡布局或 par。'
+      : '请检查 level-data 分包、formal.txt/manifest 是否构建成功，以及 Console 红色报错。';
+    this.hintLabel.node.setPosition(0, -80, 0);
+    this.hintLabel.getComponent(UITransform)?.setContentSize(820, 90);
+    this.hintLabel.color = new Color(255, 196, 120, 255);
+    console.error('[Bibilab] startup failed:', this.errorText, error);
   }
 
   private loadLevelBundle(): Promise<AssetManager.Bundle> {
@@ -173,6 +201,15 @@ export class GameMain extends Component {
     return new Promise((resolve, reject) => {
       bundle.load(path, JsonAsset, (error, asset) => {
         if (error || !asset) reject(error ?? new Error(`${path} missing`));
+        else resolve(asset);
+      });
+    });
+  }
+
+  private loadText(bundle: AssetManager.Bundle, path: string): Promise<TextAsset> {
+    return new Promise((resolve, reject) => {
+      bundle.load(path, TextAsset, (error, asset) => {
+        if (error || !asset) reject(error ?? new Error(`${path}.txt missing`));
         else resolve(asset);
       });
     });
