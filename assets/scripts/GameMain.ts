@@ -26,6 +26,7 @@ import { FIXED_STEP_MS, InputState, LevelData, LevelManifest, WorldState } from 
 import { TouchControls } from './input/TouchControls';
 import { applyPerformanceBudget, detectQuality, getSafeDesignRect, PlatformInfo } from './platform/PlatformConfig';
 import { GridRenderer } from './render/GridRenderer';
+import { DESIGN_HEIGHT, DESIGN_WIDTH, calculateHudLayout, clampSafeRect } from './ui/ViewportLayout';
 
 const { ccclass } = _decorator;
 
@@ -64,10 +65,11 @@ export class GameMain extends Component {
   private compactControls = false;
   private loading = true;
   private errorText = '';
+  private portraitBlocked = false;
 
   onLoad(): void {
     console.log('[Bibilab] onLoad: startup scene and GameMain component are active');
-    view.setDesignResolutionSize(960, 540, ResolutionPolicy.SHOW_ALL);
+    view.setDesignResolutionSize(DESIGN_WIDTH, DESIGN_HEIGHT, ResolutionPolicy.SHOW_ALL);
     const quality = detectQuality();
     this.compactControls = quality === 'low';
     applyPerformanceBudget(quality);
@@ -81,9 +83,9 @@ export class GameMain extends Component {
     this.renderer = new GridRenderer(this.node);
     this.renderer.setQuality(quality === 'high');
 
-    this.titleLabel = makeLabel(this.node, 'hud-title', 0, 239, 430, 22);
-    this.statusLabel = makeLabel(this.node, 'hud-status', 0, 211, 700, 16);
-    this.hintLabel = makeLabel(this.node, 'hud-hint', 0, -198, 700, 15);
+    this.titleLabel = makeLabel(this.node, 'hud-title', 0, 335, 520, 24);
+    this.statusLabel = makeLabel(this.node, 'hud-status', 0, 309, 820, 18);
+    this.hintLabel = makeLabel(this.node, 'hud-hint', 0, -286, 900, 16);
     this.hintLabel.color = new Color(181, 198, 211, 255);
     this.statusLabel.string = '正在加载关卡数据…';
     this.hintLabel.string = '小石灵 v0.5';
@@ -108,6 +110,7 @@ export class GameMain extends Component {
     input.on(Input.EventType.KEY_UP, this.onKeyUp, this);
     game.on(Game.EVENT_HIDE, this.onHide, this);
     view.setResizeCallback(this.onResize);
+    this.logViewportDiagnostics();
     this.layout();
   }
 
@@ -132,24 +135,98 @@ export class GameMain extends Component {
   }
 
   private onResize = (): void => {
+    this.logViewportDiagnostics();
     this.layout();
   };
 
+  private readSystemOrientation(): string {
+    try {
+      const wx = (globalThis as unknown as {
+        wx?: { getSystemInfoSync?: () => { deviceOrientation?: string } };
+      }).wx;
+      return String(wx?.getSystemInfoSync?.().deviceOrientation ?? '').toLowerCase();
+    } catch {
+      return '';
+    }
+  }
+
+  private logViewportDiagnostics(): void {
+    const visible = view.getVisibleSize();
+    const design = view.getDesignResolutionSize();
+    const wx = (globalThis as unknown as {
+      wx?: {
+        getSystemInfoSync?: () => Record<string, unknown>;
+        getFileSystemManager?: () => { readFileSync?: (path: string, encoding: string) => string | ArrayBuffer };
+        env?: { USER_DATA_PATH?: string };
+      };
+    }).wx;
+    let system: Record<string, unknown> = {};
+    try {
+      const info = wx?.getSystemInfoSync?.();
+      if (info) {
+        system = {
+          windowWidth: info.windowWidth,
+          windowHeight: info.windowHeight,
+          screenWidth: info.screenWidth,
+          screenHeight: info.screenHeight,
+          deviceOrientation: info.deviceOrientation,
+          platform: info.platform,
+        };
+      }
+    } catch (error) {
+      console.warn('[Bibilab] getSystemInfoSync failed', error);
+    }
+    let gameJsonOrientation = 'unavailable';
+    try {
+      const fs = wx?.getFileSystemManager?.();
+      if (fs?.readFileSync) {
+        const text = fs.readFileSync('game.json', 'utf8');
+        const parsed = JSON.parse(String(text)) as Record<string, unknown>;
+        gameJsonOrientation = String(parsed.deviceOrientation ?? parsed.orientation ?? 'missing');
+      }
+    } catch (error) {
+      gameJsonOrientation = `read-failed: ${error instanceof Error ? error.message : String(error)}`;
+    }
+    console.log('[Bibilab] viewport diagnostic', JSON.stringify({
+      system,
+      gameJsonOrientation,
+      visibleSize: { width: visible.width, height: visible.height },
+      designResolution: { width: design.width, height: design.height },
+      safeArea: this.platform?.safeArea,
+    }));
+  }
+
   private layout(): void {
     const visible = view.getVisibleSize();
-    this.platform.safeArea = getSafeDesignRect();
+    this.platform.safeArea = clampSafeRect(visible.width, visible.height, getSafeDesignRect());
+    const systemOrientation = this.readSystemOrientation();
+    const portrait = systemOrientation.includes('portrait')
+      || visible.height > visible.width * 1.05;
+    this.portraitBlocked = portrait;
+    this.renderer.root.active = !portrait;
+    this.controls.node.active = !portrait;
     this.renderer.layout(visible.width, visible.height, this.platform.safeArea);
     this.controls.layout(this.platform.safeArea, this.compactControls);
-    const safe = this.platform.safeArea;
-    const top = safe.y + safe.height;
-    const bottom = safe.y;
-    this.titleLabel.node.setPosition(0, top - 25, 0);
-    if (this.errorText) {
-      this.statusLabel.node.setPosition(0, 40, 0);
-      this.hintLabel.node.setPosition(0, -80, 0);
+    if (portrait) {
+      this.titleLabel.string = '请横屏游玩';
+      this.statusLabel.string = '当前仍是竖屏：请在微信开发者工具模拟器顶部切换为横屏，或旋转手机并关闭方向锁定。';
+      this.hintLabel.string = '若不会自动旋转，请删除旧 build/wechatgame 后用 Creator 3.8.8 重新构建，并确认 game.json 的 deviceOrientation=landscape。';
+      this.statusLabel.getComponent(UITransform)?.setContentSize(900, 120);
+      this.hintLabel.getComponent(UITransform)?.setContentSize(840, 100);
+      this.statusLabel.color = new Color(255, 211, 128, 255);
     } else {
-      this.statusLabel.node.setPosition(0, top - 51, 0);
-      this.hintLabel.node.setPosition(0, Math.max(-198, bottom + 74), 0);
+      this.statusLabel.getComponent(UITransform)?.setContentSize(820, 27);
+      this.hintLabel.getComponent(UITransform)?.setContentSize(900, 24);
+      this.statusLabel.color = new Color(235, 241, 245, 255);
+    }
+    const hud = calculateHudLayout(this.platform.safeArea);
+    this.titleLabel.node.setPosition(hud.centerX, hud.titleY, 0);
+    if (this.errorText || this.portraitBlocked) {
+      this.statusLabel.node.setPosition(hud.centerX, 40, 0);
+      this.hintLabel.node.setPosition(hud.centerX, -80, 0);
+    } else {
+      this.statusLabel.node.setPosition(hud.centerX, hud.statusY, 0);
+      this.hintLabel.node.setPosition(hud.centerX, hud.hintY, 0);
     }
   }
 
@@ -270,6 +347,7 @@ export class GameMain extends Component {
   }
 
   private updateHud(state: WorldState): void {
+    if (this.portraitBlocked) return;
     if (this.errorText) {
       this.statusLabel.string = this.errorText;
       return;

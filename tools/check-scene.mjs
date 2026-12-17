@@ -46,6 +46,24 @@ assert.equal(scene[canvas._cameraComponent.__id__].__type__, 'cc.Camera');
 assert.equal(scene[canvas._cameraComponent.__id__]._projection, 0);
 assert.equal(builder.common.startScene, sceneMeta.uuid);
 assert.equal(builder.wechatgame.orientation, 'landscape');
+assert.equal(builder.common.designResolution.width, 1200);
+assert.equal(builder.common.designResolution.height, 720);
+assert.deepEqual(scene[2]._lpos, { __type__: 'cc.Vec3', x: 600, y: 360, z: 0 });
+assert.equal(scene[5]._contentSize.width, 1200);
+assert.equal(scene[5]._contentSize.height, 720);
+assert.equal(scene[4]._orthoHeight, 360);
+assert.equal(scene[4]._visibility, 33554432);
+assert.equal(scene[4]._clearFlags, 7);
+assert.equal(scene[4]._color.r, 18);
+assert.equal(scene[2]._active, true);
+assert.equal(scene[8]._enabled, true);
+const projectSettings = await readJson('../settings/v2/packages/project.json');
+assert.equal(projectSettings.general.designResolution.width, 1200);
+assert.equal(projectSettings.general.designResolution.height, 720);
+assert.equal(projectSettings.general.designResolution.fitWidth, false);
+assert.equal(projectSettings.general.designResolution.fitHeight, true);
+const orientationTemplate = await readJson('../build-templates/wechatgame/game.json');
+assert.equal(orientationTemplate.deviceOrientation, 'landscape');
 
 for (const componentIndex of [5, 6, 7, 8]) {
   assert.equal(scene[componentIndex].node.__id__, 2, `object ${componentIndex} must belong to Canvas`);

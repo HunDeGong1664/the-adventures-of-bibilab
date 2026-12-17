@@ -8,6 +8,7 @@ const require = createRequire(import.meta.url);
 const { normalizeLevel, normalizeLevelFile } = require('../.tmp/rules/core/LevelLoader.js');
 const { GameRules } = require('../.tmp/rules/core/GameRules.js');
 const { FIXED_STEP_MS } = require('../.tmp/rules/core/LevelTypes.js');
+const { calculateBoardLayout, calculateControlLayout, DESIGN_WIDTH, DESIGN_HEIGHT } = require('../.tmp/rules/ui/ViewportLayout.js');
 
 const source = await readFile(new URL('./test-data/samples.json', import.meta.url), 'utf8');
 const levels = normalizeLevelFile(JSON.parse(source), 'samples.json');
@@ -401,6 +402,41 @@ test('row validation reports level, grid line, actual length and preview', () =>
       && /actual length=21/.test(error.message)
       && /preview=/.test(error.message),
   );
+});
+
+test('landscape board and controls stay inside visible/safe rectangles', () => {
+  const cases = [
+    { width: 1200, height: 720, safe: { x: -600, y: -360, width: 1200, height: 720 } },
+    { width: 1560, height: 720, safe: { x: -720, y: -330, width: 1440, height: 660 } },
+    { width: 1600, height: 900, safe: { x: -720, y: -400, width: 1440, height: 800 } },
+    { width: 800, height: 450, safe: { x: -400, y: -225, width: 800, height: 450 } },
+  ];
+  for (const viewport of cases) {
+    const board = calculateBoardLayout(viewport.width, viewport.height, viewport.safe);
+    assert.ok(board.cellSize >= 16, `board too small in ${JSON.stringify(viewport)}: ${board.cellSize}`);
+    assert.equal(board.width, board.cellSize * 20);
+    assert.equal(board.height, board.cellSize * 12);
+    assert.ok(board.originX >= viewport.safe.x, `board left clipped: ${JSON.stringify(board)}`);
+    assert.ok(board.originX + board.width <= viewport.safe.x + viewport.safe.width, 'board right clipped');
+    assert.ok(board.originY >= viewport.safe.y, `board bottom clipped: ${JSON.stringify(board)}`);
+    assert.ok(board.originY + board.height <= viewport.safe.y + viewport.safe.height, 'board top clipped');
+    assert.ok(board.originY >= board.contentBottom);
+    assert.ok(board.originY + board.height <= board.contentTop);
+    const controls = calculateControlLayout(viewport.safe, false);
+    assert.ok(controls.leftX - controls.size / 2 >= viewport.safe.x);
+    assert.ok(controls.nextX + 38 <= viewport.safe.x + viewport.safe.width);
+    assert.ok(controls.bottomY - controls.size / 2 >= viewport.safe.y);
+    assert.ok(controls.topY + 19 <= viewport.safe.y + viewport.safe.height);
+  }
+  assert.equal(DESIGN_WIDTH, 1200);
+  assert.equal(DESIGN_HEIGHT, 720);
+});
+
+test('portrait viewport does not produce a falsely valid landscape board', () => {
+  const board = calculateBoardLayout(720, 1280, { x: -360, y: -640, width: 720, height: 1280 });
+  assert.ok(board.width <= 696);
+  assert.ok(board.height <= 1000);
+  assert.ok(board.cellSize <= 34, 'portrait can fit width but GameMain must show rotation warning instead');
 });
 
 test('invalid dimensions and overlapping spawns are rejected', () => {

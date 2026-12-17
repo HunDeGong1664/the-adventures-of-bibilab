@@ -156,6 +156,16 @@ if (targetMet && !sourceMaps.length && !sampleFiles.length && !failed) {
 }
 console.log(`game.json orientation: ${gameJson.deviceOrientation ?? gameJson.orientation ?? 'not-found'}`);
 if ((gameJson.deviceOrientation ?? gameJson.orientation) !== 'landscape') {
-  console.error('WARNING: orientation is not landscape in generated game.json.');
+  console.error('PACKAGE_CONFIG_ERROR: orientation is not landscape in generated game.json.');
+  failed = true;
+} else {
+  console.log('PASS generated game.json deviceOrientation=landscape');
+}
+const projectConfigPath = join(buildDir, 'project.config.json');
+try {
+  const projectConfig = JSON.parse(await readFile(projectConfigPath, 'utf8'));
+  console.log(`project.config.json: appid=${projectConfig.appid ?? 'not-set'}; orientation overrides are not a standard project.config.json field; verify simulator orientation separately.`);
+} catch {
+  console.log('project.config.json not found or unreadable; no orientation override detected by this script.');
 }
 if (failed) process.exitCode = 1;

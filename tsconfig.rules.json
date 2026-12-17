@@ -15,6 +15,7 @@
     "rootDir": "assets/scripts"
   },
   "include": [
-    "assets/scripts/core/**/*.ts"
+    "assets/scripts/core/**/*.ts",
+    "assets/scripts/ui/ViewportLayout.ts"
   ]
 }

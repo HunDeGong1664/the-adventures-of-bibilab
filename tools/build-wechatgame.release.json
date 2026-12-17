@@ -3,6 +3,12 @@
   "buildPath": "project://build",
   "outputName": "wechatgame",
   "startScene": "c05c1a10-7c42-4f4a-9a5e-0c50a5000001",
+  "designResolution": {
+    "width": 1200,
+    "height": 720,
+    "fitWidth": false,
+    "fitHeight": true
+  },
   "debug": false,
   "sourceMaps": false,
   "md5Cache": true,

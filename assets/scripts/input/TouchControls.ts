@@ -10,6 +10,7 @@ import {
   UITransform,
 } from 'cc';
 import { Direction } from '../core/LevelTypes';
+import { calculateControlLayout } from '../ui/ViewportLayout';
 
 const { ccclass } = _decorator;
 
@@ -77,7 +78,7 @@ export class TouchControls extends Component {
   private directionKeys = { left: false, right: false };
   private keyboard = { left: false, right: false };
   private compact = false;
-  private safe: SafeRect = { x: -480, y: -270, width: 960, height: 540 };
+  private safe: SafeRect = { x: -600, y: -360, width: 1200, height: 720 };
 
   build(parent: Node, actions: ControlActions, compact: boolean): void {
     this.actions = actions;
@@ -97,16 +98,10 @@ export class TouchControls extends Component {
   private rebuild(): void {
     if (!this.actions) return;
     this.node.removeAllChildren();
-    const leftEdge = this.safe.x - 480 + 12;
-    const rightEdge = this.safe.x - 480 + this.safe.width - 12;
-    const bottomEdge = this.safe.y + 270;
-    const topEdge = this.safe.y + 270 + this.safe.height;
-    const size = this.compact ? 64 : 72;
-    const leftX = leftEdge + size / 2;
-    const rightX = leftX + size + 12;
-    const jumpX = rightEdge - size * 0.59;
-    const y = bottomEdge + 16 + size / 2;
-    const topY = topEdge - 27 - 12;
+    const layout = calculateControlLayout(this.safe, this.compact);
+    const { size, leftX, rightX, jumpX, bottomY: y, topY } = layout;
+    const leftEdge = this.safe.x + 12;
+    const rightEdge = this.safe.x + this.safe.width - 12;
 
     this.left = this.makeHoldButton('touch-left', this.node, leftX, y, size, '←', -1);
     this.right = this.makeHoldButton('touch-right', this.node, rightX, y, size, '→', 1);
@@ -117,13 +112,13 @@ export class TouchControls extends Component {
       this.actions.jump();
     }, this);
 
-    this.makeButton('button-undo', this.node, leftEdge + 46, topY, 92, 38, '撤销 Z', new Color(46, 57, 78, 230))
+    this.makeButton('button-undo', this.node, layout.undoX, topY, 92, 38, '撤销 Z', new Color(46, 57, 78, 230))
       .on(Node.EventType.TOUCH_END, this.guardTap(() => this.actions.undo()), this);
-    this.makeButton('button-restart', this.node, leftEdge + 148, topY, 92, 38, '重来 R', new Color(46, 57, 78, 230))
+    this.makeButton('button-restart', this.node, layout.restartX, topY, 92, 38, '重来 R', new Color(46, 57, 78, 230))
       .on(Node.EventType.TOUCH_END, this.guardTap(() => this.actions.restart()), this);
-    this.makeButton('button-prev', this.node, rightEdge - 114, topY, 76, 38, '上一关', new Color(46, 57, 78, 230))
+    this.makeButton('button-prev', this.node, layout.previousX, topY, 76, 38, '上一关', new Color(46, 57, 78, 230))
       .on(Node.EventType.TOUCH_END, this.guardTap(() => this.actions.previousLevel()), this);
-    this.makeButton('button-next', this.node, rightEdge - 26, topY, 76, 38, '下一关', new Color(46, 57, 78, 230))
+    this.makeButton('button-next', this.node, layout.nextX, topY, 76, 38, '下一关', new Color(46, 57, 78, 230))
       .on(Node.EventType.TOUCH_END, this.guardTap(() => this.actions.nextLevel()), this);
   }
 

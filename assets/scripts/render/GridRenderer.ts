@@ -8,6 +8,7 @@ import {
   Vec3,
 } from 'cc';
 import { Cell, LevelData, StoneMaterial, WorldState } from '../core/LevelTypes';
+import { calculateBoardLayout, CenterRect } from '../ui/ViewportLayout';
 
 interface StoneVisual {
   id: string;
@@ -94,23 +95,14 @@ export class GridRenderer {
     this.highQuality = high;
   }
 
-  layout(visibleWidth: number, visibleHeight: number, safe: { x: number; y: number; width: number; height: number }): void {
-    // Top HUD and bottom touch area are reserved in design pixels. The board
-    // is centered in the remaining safe rectangle and always fully visible.
-    const topReserve = 88;
-    const bottomReserve = 82;
-    const availableWidth = Math.min(safe.width, visibleWidth - 24) - 24;
-    const availableHeight = Math.min(safe.height, visibleHeight - 16) - topReserve - bottomReserve;
-    this.cellSize = Math.max(16, Math.floor(Math.min(availableWidth / 20, availableHeight / 12)));
-    const boardWidth = this.cellSize * 20;
-    const boardHeight = this.cellSize * 12;
-    const boardBottom = safe.y + bottomReserve;
-    const boardTop = boardBottom + availableHeight;
-    const centerY = (boardBottom + boardTop) / 2 - 270;
-    this.boardOriginX = -boardWidth / 2;
-    this.boardOriginY = centerY - boardHeight / 2;
+  layout(visibleWidth: number, visibleHeight: number, safe: CenterRect): void {
+    const board = calculateBoardLayout(visibleWidth, visibleHeight, safe);
+    this.cellSize = board.cellSize;
+    this.boardOriginX = board.originX;
+    this.boardOriginY = board.originY;
     this.root.setPosition(this.boardOriginX, this.boardOriginY, 0);
-    this.root.getComponent(UITransform)!.setContentSize(boardWidth, boardHeight);
+    this.root.getComponent(UITransform)!.setContentSize(board.width, board.height);
+    console.log(`[Bibilab] board layout: cell=${board.cellSize}, origin=${board.originX.toFixed(1)},${board.originY.toFixed(1)}, size=${board.width}×${board.height}, visible=${visibleWidth.toFixed(1)}×${visibleHeight.toFixed(1)}, safe=${safe.x.toFixed(1)},${safe.y.toFixed(1)},${safe.width.toFixed(1)}×${safe.height.toFixed(1)}`);
     this.rebuildTiles();
   }
 

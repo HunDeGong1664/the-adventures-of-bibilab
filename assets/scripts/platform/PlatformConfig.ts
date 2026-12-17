@@ -34,13 +34,15 @@ export function applyPerformanceBudget(quality: QualityTier): void {
 
 export function getSafeDesignRect(): PlatformInfo['safeArea'] {
   const visible = view.getVisibleSize();
-  let rect = { x: -visible.width / 2, y: -visible.height / 2, width: visible.width, height: visible.height };
+  const full = { x: -visible.width / 2, y: -visible.height / 2, width: visible.width, height: visible.height };
   try {
     const safe = sys.getSafeAreaRect(true);
-    if (safe && safe.width > 0 && safe.height > 0) {
-      // sys returns view coordinates with bottom-left origin; UI nodes under
-      // Canvas use center origin. Keep both representations explicit here.
-      rect = {
+    if (safe && safe.width > 1 && safe.height > 1
+      && Number.isFinite(safe.x) && Number.isFinite(safe.y)) {
+      // sys returns design-space bottom-left origin. Canvas children use
+      // center origin, so translate once here; do not subtract 480/270 again
+      // in the renderer or controls.
+      return {
         x: safe.x - visible.width / 2,
         y: safe.y - visible.height / 2,
         width: safe.width,
@@ -50,7 +52,7 @@ export function getSafeDesignRect(): PlatformInfo['safeArea'] {
   } catch {
     // Not all platforms implement safe area; full visible rect is valid.
   }
-  return rect;
+  return full;
 }
 
 export function isWeChatMiniGame(): boolean {

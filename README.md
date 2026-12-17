@@ -146,12 +146,27 @@ npm run check:wechat-budget -- build/wechatgame
 
 `GameMain` 在 `onLoad` 创建标题、状态和操作提示，在 `start` 显示“正在加载关卡数据…”后再加载；`onLoad / start / bundle loaded / formal text loaded / level loaded` 均有 `[Bibilab]` 日志。失败时屏幕会显示“关卡数据错误/加载失败”、关卡 ID、行号（从 0 开始，另附 grid line 从 1 开始）、实际长度、前 40 字符预览和字符码，同时 `console.error` 保留完整异常。
 
+#### 横屏与棋盘裁切修复（2026-12-17）
+
+重新构建后的截图已能显示 HUD、提示、角色和局部地形，说明关卡数据加载成功；剩余问题是方向/视口与坐标适配。静态配置中 `settings/v2/packages/builder.json`、profile、`wechatgame.json` 均为 `landscape`，未发现 `project.config.json` 的标准方向覆盖字段；但没有用户的实际 `build/wechatgame/game.json`，不能确认本地产物是否被旧 profile 或微信模拟器状态覆盖。
+
+本次统一为 **1200×720（5:3）设计分辨率 + `SHOW_ALL`**：
+
+- `main.scene` 的 Canvas 位置改为 `(600,360)`、UITransform 为 1200×720、UICamera `_orthoHeight=360`；项目设置和构建配置同步。
+- 新增 `build-templates/wechatgame/game.json`，合并写入 `deviceOrientation: "landscape"`，避免模板缺省退回 portrait。`project.config.json` 不作为方向开关；最终只认构建产物 `game.json` 和模拟器/手机实际方向。
+- 修复棋盘和触控重复减去 `480/270` 的左下角/中心原点混用。`ViewportLayout.ts` 统一使用 Canvas 中心坐标，在安全区内预留顶部 HUD 与底部触控区，按 `min(可用宽/20, 可用高/12)` 计算格子，保证 20 列、12 行完整可见；安全区左右留白，不改变关卡网格坐标。
+- 启动和 resize 输出 `[Bibilab] viewport diagnostic`：微信 `windowWidth/windowHeight/screenWidth/screenHeight/deviceOrientation`、`view.getVisibleSize()`、`getDesignResolutionSize()`、安全区，以及读取到的 `game.json` orientation；`[Bibilab] board layout` 输出格子尺寸、原点和棋盘实际宽高。
+- 若系统方向为 portrait，或实际可见高度明显大于宽度，隐藏棋盘/触控并显示“请横屏游玩”和重建提示；不会再静默显示一条被裁切的棋盘。横屏或窗口尺寸变化后自动重新布局。
+- `npm run test:rules` 新增横屏 1200×720、超宽、16:9、小尺寸与刘海安全区的边界断言，共 **20 项规则/布局测试**。`check:scene` 校验启动场景、相机、Canvas 和方向模板；`check:wechat-budget` 对真实产物的非 landscape `game.json` 直接失败。
+
+当前环境仍不能运行 Creator/微信开发者工具，因此**没有实际验证自动旋转、真机刘海或触摸坐标**。本地必须确认 Console 中 `gameJsonOrientation="landscape"`、`system.deviceOrientation` 为 landscape、`designResolution=1200×720`，且 `board layout` 的 `origin/size` 在可见区域内。
+
 #### Windows 本地重建与验收（必须执行）
 
 1. 用 **Cocos Creator 3.8.8** 打开本工程，等待资源数据库刷新；若提示升级/保存 `.meta`，先检查只涉及 `level-data` 的 Bundle 配置，不要让编辑器改关卡内容。
 2. **项目 → 项目设置 → 功能裁剪**：确认只勾选上述模块，尤其取消 3D、物理、粒子、骨骼/Spine/DragonBones、Video、WebView、TiledMap、Profiler。做一次编辑器预览，确认首屏和第 1 关能显示；若报缺少模块，按报错只补必要模块并记录。
 3. 打开 **项目 → 构建发布 → 微信小游戏**：AppID 使用 `wx0974c1e1c2d81033`；**取消“调试模式”和“Source Maps”**，启用 MD5 缓存（如面板有）；主包压缩类型为“合并依赖”；不要勾选“分离引擎”；确认 `level-data` 的 Bundle 压缩类型为“小游戏分包”。
-4. 删除/备份旧的 `build/wechatgame` 后重新构建，避免微信工具继续读取旧调试产物。若仍出现与源文件不符的 row 长度，关闭 Creator 后清理本工程 `temp/asset-db` 与 `library`（它们是可重建缓存，不是源文件），再重新打开工程并构建；不要删除 `assets`、`settings` 或 `tools/product-data`。微信开发者工具导入**新生成的 `build/wechatgame` 目录**，不要只刷新旧项目；必要时在工具中选择“清缓存 → 全部清除”后重新编译。确认 `game.json` 的 `subpackages` 含 `level-data`，Console 依次出现 `[Bibilab] bundle loaded`、`formal text loaded`、`level loaded: 20 levels`，首屏后能进入 L001，再切一关验证。
+4. 删除/备份旧的 `build/wechatgame` 后重新构建，避免微信工具继续读取旧调试产物。若仍出现与源文件不符的 row 长度或旧分辨率，关闭 Creator 后清理本工程 `temp/asset-db` 与 `library`（它们是可重建缓存，不是源文件），再重新打开工程并构建；不要删除 `assets`、`settings` 或 `tools/product-data`。微信开发者工具导入**新生成的 `build/wechatgame` 目录**，不要只刷新旧项目；选择“清缓存 → 全部清除”后重新编译，并在模拟器顶部把设备方向切到**横屏**（不要只依赖自动旋转）。确认 `game.json` 的 `deviceOrientation=landscape`、`subpackages` 含 `level-data`，Console 依次出现 `[Bibilab] bundle loaded`、`formal text loaded`、`level loaded: 20 levels`，以及 `designResolution=1200×720`；首屏应完整显示 20 列、12 行，再切一关验证。
 5. 在本仓库 Git Bash/WSL 或有 Node 的终端执行：
 
    ```bash
