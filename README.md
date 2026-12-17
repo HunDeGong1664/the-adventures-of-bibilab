@@ -33,10 +33,11 @@ A game about the growth and adventure of Banana Cat.
 
 ### 关卡数据与正式 20 关
 
-- Schema：[`assets/resources/levels/level.schema.json`](assets/resources/levels/level.schema.json)
-- 三关机制样例：[`assets/resources/levels/samples.json`](assets/resources/levels/samples.json)，不进入正式 20 关循环，但继续由规则测试加载。
-- 正式数据：[`assets/resources/levels/formal.json`](assets/resources/levels/formal.json)，包含 **L001–L020**，进入游戏后的正式关卡循环。
-- 接入清单：[`assets/resources/levels/manifest.json`](assets/resources/levels/manifest.json)，含 **20 个 ready 正式槽位 + 1 个 L010 背景预览引用槽位**。
+- Schema：[`tools/level.schema.json`](tools/level.schema.json)，仅用于 Node/CI 校验，不进入构建资源。
+- 三关机制样例：[`tools/test-data/samples.json`](tools/test-data/samples.json)，在 `assets` 之外，不进入正式包，但继续由规则测试加载。
+- 正式数据：[`assets/level-data/formal.json`](assets/level-data/formal.json)，包含 **L001–L020**。
+- 接入清单：[`assets/level-data/manifest.json`](assets/level-data/manifest.json)，含 **20 个 ready 正式槽位 + 1 个 L010 背景预览引用槽位**。
+- `assets/level-data.meta` 将目录配置为名为 `level-data` 的 Asset Bundle，压缩类型为 **小游戏分包**、非远程。运行时通过 `assetManager.loadBundle('level-data')` 加载，再读取 `formal`/`manifest`；路径不再带 `levels/` 前缀。
 - 产品原件：[`tools/product-data/levels-v0.5.json`](tools/product-data/levels-v0.5.json)、[`tools/product-data/v0.5-levels.md`](tools/product-data/v0.5-levels.md) 与 [`tools/product-data/solutions-5.json`](tools/product-data/solutions-5.json)。
 - 可复现映射：`node tools/import-product-levels.mjs`。该命令会重生成 `formal.json` 与 manifest，不应手工改映射后的关卡数值。
 
@@ -75,7 +76,7 @@ npm run typecheck:cocos
 1. JSON Schema 严格校验，以及产品原件逐格/逐对象保真对照：20×12、出生点、出口、地形、石块位置与材质、目标、par、limit、solver metadata、manifest 顺序和 L010 无额外实体。
 2. 20 关加载、相邻切关、restart、undo，以及固定输入序列的确定性到达路径回放。该回放只证明本引擎内可达；**不再把侧入井口后的顶击当作 L011/L014/L016/L017 的机制覆盖**。
 3. 5 关产品最短解逐动作重放、坐标/石块断言、`final_ops == par_ops` 核对、`step_down` 输入计数，以及 L011/L014/L016/L017 的 par 外可选顶击探针。L013 另有独立的完整 10 步规则回归，覆盖第 9 步推叠、第 9→10 步站位保持和第 10 步推石胜利。
-4. 场景引用/脚本 UUID 静态检查、严格 TypeScript 检查（含 Cocos 类型声明）和固定时序规则测试；原三关机制样例全部保留并通过。
+4. 场景引用/脚本 UUID 静态检查、包体优化配置守护、严格 TypeScript 检查（含 Cocos 类型声明）和固定时序规则测试；原三关机制样例全部保留并通过。
 
 #### 5 关产品最短解复核（2026-12-16，数据更新至 v0.5.1）
 
@@ -105,7 +106,52 @@ npm run typecheck:cocos
 npm run check:wechat-budget -- build/wechatgame
 ```
 
-该脚本统计构建目录中的主包与各分包未压缩文件，阈值为主包 4MiB、每个分包 20MiB。没有实际构建时会返回 `NO_BUILD`，不会伪造包体通过结论。
+该脚本统计构建目录中的主包与各分包未压缩文件，列出引擎 JS、项目代码/主资源、source map、图片、音频等构成及最大文件，并按主包 4MiB、目标 3.6MiB、每个分包 20MiB 输出差值。微信开发者工具的“源码包”统计口径可能与磁盘未压缩字节不同，最终仍以工具的详情/上传体积和预览结果为准。没有实际构建时会返回 `NO_BUILD`，不会伪造包体通过结论。
+
+### 微信主包 4549KB 处理（2026-12-17）
+
+#### 已知构成与估算边界
+
+用户在微信开发者工具 `2.02.2611301 / win32-x64`、AppID `wx0974c1e1c2d81033` 下得到 `source size 4549KB exceed max limit 4MB`。当前 Linux 环境**没有 Creator 编辑器，也没有用户的 `build/wechatgame` 产物或微信工具审计日志**，因此不能实测拆分这 4549KB，也不能断言引擎、项目代码和 source map 各占多少。
+
+可实测的只有源工程：`assets` 全部文件约 276KiB（含 `.meta`），不含 `.meta` 的资源/脚本约 150KiB；没有 PNG、音频、字体、Spine、龙骨、视频或 3D 模型。`formal.json` 40,339 字节、`manifest.json` 5,157 字节、样例 6,113 字节、schema 5,156 字节。由此判断 **4549KB 的主要部分不可能是关卡 JSON 或图片/音频，最可能是未裁剪引擎、调试/source map 与构建产物统计**，但在拿到实际产物前这只是估算，不是分项实测。
+
+本次可精确计算的源文件变化：
+
+- `formal.json + manifest.json`：**45,386 字节（44.3KiB）** 从主包资源移入 `level-data` 本地分包；构建后 JSON 压缩/合并形式可能不同。
+- 样例与 schema：**11,269 字节（11.0KiB）** 移出 `assets`，不再具备被构建打包的入口。
+- 合计 **56,655 字节（55.3KiB）** 的原始 JSON 不再参与主包；这不等于微信“源码大小”一定减少同样数值。
+- 引擎裁剪、release 压缩、关闭 source map 的节省**无法在当前环境给出可靠 KB 数**，必须以本地 release 构建前后的 `cocos-js/`、`src/`、`.map` 和微信统计为准。
+- 以报错的 4549KB 粗略计算，达到 3.6MiB（3686.4KB）需净减少约 **862.6KB**；即使把上述 55.3KiB 全部算作主包节省，仍需引擎/调试构建等贡献约 **807KB**。公式为 `新主包 ≈ 4549KB − release/source map 实际节省 − 主包资源迁移与排除量`；其中后两项的构建后数值由 `check:wechat-budget` 实测，不能直接用源文件大小替代。
+
+#### 已修改的构建配置
+
+- `settings/v2/packages/engine.json`：仅保留 `base`、WebGL1/WebGL2、`2d`、`ui`、`graphics`、`audio`、`tween`。实际代码只用 Label/Graphics/Node/UITransform/Input/JsonAsset 等；Audio/Tween 是按后续版本需要保留的少量模块。显式排除 3D、动画/骨骼、粒子、3D/2D 物理、视频、WebView、TileMap、Spine、DragonBones、profiler。
+- `profiles/v2/packages/builder.json` 与 `settings/v2/packages/builder.json`：AppID 改为 `wx0974c1e1c2d81033`，关闭 debug/sourceMaps，开启 md5Cache，主包使用 `merge_dep` 且不远程化，不启用初始场景分包。
+- `tools/build-wechatgame.release.json`：可供 Creator CLI `configPath` 使用的 release 构建参数。不同 Creator 小版本对 profile 字段的迁移可能不同，**首次打开构建面板后应核对“调试模式/Source Maps”确实未勾选，并从面板重新导出配置**。
+- `assets/level-data.meta`：本地微信小游戏分包；首屏场景、Renderer、Controls 与核心规则仍在 `main`，只有进入关卡时加载 `level-data`。
+- `npm run check:package`：检查上述配置、资源位置与精确 JSON 字节数，并已并入 `npm run verify`。
+
+#### 引擎插件评估
+
+`separateEngine` 暂不启用。Cocos 3.8 官方文档明确：引擎插件只支持内置引擎和非调试构建，需在微信后台/工具中添加 CocosCreator 插件；**按微信现行规则，引擎代码仍会计算在首包包体中**，所以不能把它当作达到 3.6MiB 的确定性手段。它的主要收益是玩家已缓存公共引擎时减少下载和首次启动耗时，同时引入插件授权、基础库版本和首次下载公共插件的依赖；是否启用可在包体达标后单独做启动/审核评估。参考：[引擎插件说明](https://docs.cocos.com/creator/3.8/manual/zh/editor/publish/wechatgame-plugin.html)。
+
+#### Windows 本地重建与验收（必须执行）
+
+1. 用 **Cocos Creator 3.8.8** 打开本工程，等待资源数据库刷新；若提示升级/保存 `.meta`，先检查只涉及 `level-data` 的 Bundle 配置，不要让编辑器改关卡内容。
+2. **项目 → 项目设置 → 功能裁剪**：确认只勾选上述模块，尤其取消 3D、物理、粒子、骨骼/Spine/DragonBones、Video、WebView、TiledMap、Profiler。做一次编辑器预览，确认首屏和第 1 关能显示；若报缺少模块，按报错只补必要模块并记录。
+3. 打开 **项目 → 构建发布 → 微信小游戏**：AppID 使用 `wx0974c1e1c2d81033`；**取消“调试模式”和“Source Maps”**，启用 MD5 缓存（如面板有）；主包压缩类型为“合并依赖”；不要勾选“分离引擎”；确认 `level-data` 的 Bundle 压缩类型为“小游戏分包”。
+4. 删除/备份旧的 `build/wechatgame` 后重新构建，避免微信工具继续读取旧调试产物。微信开发者工具导入**新生成的 `build/wechatgame` 目录**，不要只刷新旧项目；确认 `game.json` 的 `subpackages` 含 `level-data`，首屏后能进入 L001，再切一关验证 Bundle 读取。
+5. 在本仓库 Git Bash/WSL 或有 Node 的终端执行：
+
+   ```bash
+   npm run check:wechat-budget -- build/wechatgame
+   ```
+
+   若在 Windows 原生 Node 下，也可执行 `npm run check:wechat-budget -- D:\path\to\build\wechatgame`。把输出的主包构成和最大文件保留下来；若仍高于 3.6MiB，优先处理排名第一的引擎/JS/source map 项，而不是继续移动只有几十 KB 的关卡 JSON。
+6. 以微信开发者工具 **详情 → 基本信息/本地代码包大小** 和实际“预览”为准。目标是主包 **<3.6MB（约 3686KB，给 4MB 限制留余量）**、总分包 **≤20MB**。若工具仍报 4549KB 或相近数值，先检查是否上传了旧目录、是否仍为 debug/source map 包，以及 `cocos-js` 是否占主要部分；把新的构建目录统计带回后再决定进一步引擎裁剪或远程资源。
+
+当前没有实际构建证据，因此**不能承诺本次修改已经让用户的预览低于 4MB，更不能宣称已达到 3.6MB**。本次能保证的是配置与资源迁移已落地、20 关和 5 解的逻辑验证不回归，以及本地重建后可以量化剩余差距。
 
 ### v0.5 状态、阻塞 / 未验证
 

@@ -86,13 +86,13 @@ const formal = {
   productMeta: source.meta,
   levels: formalLevels,
 };
-await writeFile(path.join(root, 'assets/resources/levels/formal.json'), `${JSON.stringify(formal, null, 2)}\n`);
+await writeFile(path.join(root, 'assets/level-data/formal.json'), `${JSON.stringify(formal, null, 2)}\n`);
 
 const manifest = {
   schemaVersion: 1,
   grid: { width: 20, height: 12 },
-  sampleFile: 'levels/samples',
-  formalFile: 'levels/formal',
+  sampleFile: 'test-data/samples (outside assets; Node verification only)',
+  formalFile: 'formal',
   productSource: 'tools/product-data/levels-v0.5.json',
   productRuleset: source.meta.ruleset,
   notes: 'L001–L020 已接入。坐标由产品 left-top/y-down 映射为运行时 bottom-left/y-up；par、目标、limit_steps、石块与地形未改动。L010 magnet_preview 仅为背景标记，不创建磁石实体或交互。',
@@ -102,7 +102,7 @@ const manifest = {
     world: level.metadata.world,
     order: index + 1,
     status: 'ready',
-    sourceFile: 'levels/formal',
+    sourceFile: 'formal',
     parOps: level.parOps,
     magneticPreview: level.metadata.magneticPreview,
   })),
@@ -113,10 +113,10 @@ manifest.formalSlots.push({
   world: 'preview',
   order: 21,
   status: 'ready',
-  sourceFile: 'levels/formal',
+  sourceFile: 'formal',
   backgroundOnly: true,
 });
-await writeFile(path.join(root, 'assets/resources/levels/manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+await writeFile(path.join(root, 'assets/level-data/manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
 
 console.log(`Imported ${formalLevels.length} product levels; par=${formalLevels.reduce((sum, l) => sum + l.parOps, 0)} total.`);
 console.log('Manifest: 20 ready formal slots + L010 background-only preview.');

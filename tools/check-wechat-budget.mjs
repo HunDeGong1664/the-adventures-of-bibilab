@@ -3,6 +3,7 @@ import { join, relative, resolve } from 'node:path';
 
 const buildDir = resolve(process.argv[2] ?? 'build/wechatgame');
 const MAIN_LIMIT = 4 * 1024 * 1024;
+const MAIN_TARGET = 3.6 * 1024 * 1024;
 const SUBPACKAGE_LIMIT = 20 * 1024 * 1024;
 
 async function exists(path) {
@@ -35,24 +36,70 @@ const gameJson = JSON.parse(await readFile(gameJsonPath, 'utf8'));
 const subpackages = Array.isArray(gameJson.subpackages) ? gameJson.subpackages : [];
 const subpackageRoots = subpackages.map((entry) => String(entry.root).replace(/^\/+|\/+$/g, ''));
 let mainBytes = 0;
-const mainEntries = await readdir(buildDir, { withFileTypes: true });
-for (const entry of mainEntries) {
-  if (entry.name === 'subpackages' || subpackageRoots.includes(entry.name)) continue;
-  const absolute = join(buildDir, entry.name);
-  if (entry.isDirectory()) mainBytes += await directoryBytes(absolute);
-  else if (entry.isFile()) mainBytes += (await stat(absolute)).size;
-}
+const groups = new Map();
+const fileRecords = [];
+const addGroup = (name, bytes) => groups.set(name, (groups.get(name) ?? 0) + bytes);
+const classify = (relativePath) => {
+  const normalized = relativePath.replaceAll('\\', '/');
+  if (/\.map$/i.test(normalized)) return 'source maps';
+  if (/(^|\/)cocos-js\//.test(normalized) || /(^|\/)engine[^/]*\.js$/i.test(normalized)) return 'engine JS';
+  if (/(^|\/)src\//.test(normalized) || /(^|\/)assets\/main\//.test(normalized)) return 'project JS/main assets';
+  if (/(^|\/)assets\//.test(normalized)) return 'other main assets/bundles';
+  if (/\.(png|jpe?g|webp|pvr|ktx|astc)$/i.test(normalized)) return 'images/textures';
+  if (/\.(mp3|ogg|wav|m4a|aac)$/i.test(normalized)) return 'audio';
+  return 'runtime config/other';
+};
+const scanMain = async (directory, prefix = '') => {
+  const entries = await readdir(directory, { withFileTypes: true });
+  for (const entry of entries) {
+    const relativePath = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.name === 'subpackages' || subpackageRoots.includes(relativePath)) continue;
+    const absolute = join(directory, entry.name);
+    if (entry.isDirectory()) await scanMain(absolute, relativePath);
+    else if (entry.isFile()) {
+      const bytes = (await stat(absolute)).size;
+      mainBytes += bytes;
+      addGroup(classify(relativePath), bytes);
+      fileRecords.push({ path: relativePath, bytes });
+    }
+  }
+};
+await scanMain(buildDir);
 
 let failed = false;
+const kib = (bytes) => `${(bytes / 1024).toFixed(1)} KiB`;
 const mib = (bytes) => `${(bytes / 1024 / 1024).toFixed(3)} MiB`;
-console.log(`Main package (uncompressed files): ${mib(mainBytes)} / 4 MiB`);
+console.log(`Main package (uncompressed files): ${mib(mainBytes)} / 4 MiB; target <= ${mib(MAIN_TARGET)}`);
+console.log('Main-package composition (uncompressed bytes; WeChat may report packed/source size differently):');
+for (const [name, bytes] of [...groups.entries()].sort((a, b) => b[1] - a[1])) {
+  console.log(`  ${name}: ${kib(bytes)}`);
+}
+console.log('Largest main-package files:');
+for (const file of fileRecords.sort((a, b) => b.bytes - a.bytes).slice(0, 15)) {
+  console.log(`  ${kib(file.bytes).padStart(12)}  ${file.path}`);
+}
 if (mainBytes > MAIN_LIMIT) failed = true;
+let targetMet = mainBytes <= MAIN_TARGET;
+if (mainBytes > MAIN_TARGET) {
+  console.log(`TARGET_GAP: need at least ${kib(mainBytes - MAIN_TARGET)} less uncompressed main-package data to reach 3.6 MiB.`);
+}
 for (const root of subpackageRoots) {
   const bytes = await directoryBytes(join(buildDir, root));
   console.log(`Subpackage ${root}: ${mib(bytes)} / 20 MiB`);
   if (bytes > SUBPACKAGE_LIMIT) failed = true;
 }
 if (!subpackageRoots.length) console.log('No subpackages configured; the 20 MiB subpackage budget is not applicable yet.');
+const sourceMaps = fileRecords.filter((file) => /\.map$/i.test(file.path));
+const sampleFiles = fileRecords.filter((file) => /samples\.json$/i.test(file.path));
+if (sourceMaps.length) {
+  console.log(`WARNING: ${sourceMaps.length} source map(s) remain in the main package; disable Source Maps for release.`);
+}
+if (sampleFiles.length) {
+  console.log(`WARNING: mechanism samples are still in the main package: ${sampleFiles.map((file) => file.path).join(', ')}`);
+}
+if (targetMet && !sourceMaps.length && !sampleFiles.length) {
+  console.log('PASS: uncompressed main package is at or below 3.6 MiB with no main-package samples/source maps.');
+}
 console.log(`game.json orientation: ${gameJson.deviceOrientation ?? gameJson.orientation ?? 'not-found'}`);
 if ((gameJson.deviceOrientation ?? gameJson.orientation) !== 'landscape') {
   console.error('WARNING: orientation is not landscape in generated game.json.');

@@ -75,8 +75,8 @@ export interface LevelManifest {
   schemaVersion: 1;
   grid: { width: 20; height: 12 };
   formalSlots: LevelManifestEntry[];
-  sampleFile: 'levels/samples';
-  formalFile: 'levels/formal';
+  sampleFile: string;
+  formalFile: 'formal';
   notes: string;
 }
 

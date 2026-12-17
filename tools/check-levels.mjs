@@ -25,11 +25,11 @@ const { normalizeLevelFile } = require('../.tmp/rules/core/LevelLoader.js');
 const { validateManifest } = require('../.tmp/rules/core/LevelManifest.js');
 const readJson = async (path) => JSON.parse(await readFile(new URL(path, import.meta.url), 'utf8'));
 
-const samplesJson = await readJson('../assets/resources/levels/samples.json');
-const formalJson = await readJson('../assets/resources/levels/formal.json');
-const manifestJson = await readJson('../assets/resources/levels/manifest.json');
+const samplesJson = await readJson('./test-data/samples.json');
+const formalJson = await readJson('../assets/level-data/formal.json');
+const manifestJson = await readJson('../assets/level-data/manifest.json');
 const product = await readJson('./product-data/levels-v0.5.json');
-const schema = await readJson('../assets/resources/levels/level.schema.json');
+const schema = await readJson('./level.schema.json');
 assert.equal(schema.$schema, 'https://json-schema.org/draft/2020-12/schema');
 const ajv = new Ajv2020({ allErrors: true, strict: true });
 const validateSchema = ajv.compile(schema);

@@ -1,5 +1,7 @@
 import {
   _decorator,
+  AssetManager,
+  assetManager,
   Color,
   Component,
   EventKeyboard,
@@ -13,7 +15,6 @@ import {
   Layers,
   Node,
   ResolutionPolicy,
-  resources,
   UITransform,
   view,
 } from 'cc';
@@ -140,15 +141,13 @@ export class GameMain extends Component {
 
   private async loadLevels(): Promise<void> {
     try {
-      const [manifestAsset, formalAsset, sampleAsset] = await Promise.all([
-        this.loadJson('levels/manifest'),
-        this.loadJson('levels/formal'),
-        this.loadJson('levels/samples'),
+      const bundle = await this.loadLevelBundle();
+      const [manifestAsset, formalAsset] = await Promise.all([
+        this.loadJson(bundle, 'manifest'),
+        this.loadJson(bundle, 'formal'),
       ]);
       this.manifest = validateManifest(manifestAsset.json);
-      const formal = normalizeLevelFile(formalAsset.json, 'formal.json');
-      const samples = normalizeLevelFile(sampleAsset.json, 'samples.json');
-      this.levels = formal.length > 0 ? formal : samples;
+      this.levels = normalizeLevelFile(formalAsset.json, 'formal.json');
       this.loading = false;
       this.loadLevel(0);
     } catch (error) {
@@ -156,14 +155,23 @@ export class GameMain extends Component {
       this.errorText = `关卡加载失败: ${(error as Error).message}`;
       this.titleLabel.string = '小石灵 v0.5';
       this.statusLabel.string = this.errorText;
-      this.hintLabel.string = '请检查 resources/levels JSON 与 Creator 导入日志。';
+      this.hintLabel.string = '请检查 level-data 微信分包是否已构建并正确加载。';
       console.error(this.errorText, error);
     }
   }
 
-  private loadJson(path: string): Promise<JsonAsset> {
+  private loadLevelBundle(): Promise<AssetManager.Bundle> {
     return new Promise((resolve, reject) => {
-      resources.load(path, JsonAsset, (error, asset) => {
+      assetManager.loadBundle('level-data', (error, bundle) => {
+        if (error || !bundle) reject(error ?? new Error('level-data bundle missing'));
+        else resolve(bundle);
+      });
+    });
+  }
+
+  private loadJson(bundle: AssetManager.Bundle, path: string): Promise<JsonAsset> {
+    return new Promise((resolve, reject) => {
+      bundle.load(path, JsonAsset, (error, asset) => {
         if (error || !asset) reject(error ?? new Error(`${path} missing`));
         else resolve(asset);
       });
@@ -172,7 +180,7 @@ export class GameMain extends Component {
 
   private loadLevel(index: number): void {
     if (this.levels.length === 0) {
-      this.errorText = '正式关卡为空，且样例未加载。';
+      this.errorText = '正式关卡为空。';
       return;
     }
     this.levelIndex = (index + this.levels.length) % this.levels.length;

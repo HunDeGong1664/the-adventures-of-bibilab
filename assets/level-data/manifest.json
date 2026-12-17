@@ -4,8 +4,8 @@
     "width": 20,
     "height": 12
   },
-  "sampleFile": "levels/samples",
-  "formalFile": "levels/formal",
+  "sampleFile": "test-data/samples (outside assets; Node verification only)",
+  "formalFile": "formal",
   "productSource": "tools/product-data/levels-v0.5.json",
   "productRuleset": "v0.5-grid-v1：移动 1 格=1 op；低跳（上 1 格 + 前进 1 格）=1 op；推石 1 格=1 op；顶击=1 op；冰石被推后滑行至阻挡；石块可叠；推向已占格且上方空=叠放；下降必须由方向输入显式触发（1 op，无自动掉落）",
   "notes": "L001–L020 已接入。坐标由产品 left-top/y-down 映射为运行时 bottom-left/y-up；par、目标、limit_steps、石块与地形未改动。L010 magnet_preview 仅为背景标记，不创建磁石实体或交互。",
@@ -16,7 +16,7 @@
       "world": "S1",
       "order": 1,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 4,
       "magneticPreview": false
     },
@@ -26,7 +26,7 @@
       "world": "S1",
       "order": 2,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 6,
       "magneticPreview": false
     },
@@ -36,7 +36,7 @@
       "world": "S1",
       "order": 3,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 7,
       "magneticPreview": false
     },
@@ -46,7 +46,7 @@
       "world": "S1",
       "order": 4,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 8,
       "magneticPreview": false
     },
@@ -56,7 +56,7 @@
       "world": "S1",
       "order": 5,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 9,
       "magneticPreview": false
     },
@@ -66,7 +66,7 @@
       "world": "S1",
       "order": 6,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 10,
       "magneticPreview": false
     },
@@ -76,7 +76,7 @@
       "world": "S1",
       "order": 7,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 11,
       "magneticPreview": false
     },
@@ -86,7 +86,7 @@
       "world": "S1",
       "order": 8,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 6,
       "magneticPreview": false
     },
@@ -96,7 +96,7 @@
       "world": "S1",
       "order": 9,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 12,
       "magneticPreview": false
     },
@@ -106,7 +106,7 @@
       "world": "S1",
       "order": 10,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 10,
       "magneticPreview": true
     },
@@ -116,7 +116,7 @@
       "world": "S2",
       "order": 11,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 6,
       "magneticPreview": false
     },
@@ -126,7 +126,7 @@
       "world": "S2",
       "order": 12,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 8,
       "magneticPreview": false
     },
@@ -136,7 +136,7 @@
       "world": "S2",
       "order": 13,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 10,
       "magneticPreview": false
     },
@@ -146,7 +146,7 @@
       "world": "S2",
       "order": 14,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 10,
       "magneticPreview": false
     },
@@ -156,7 +156,7 @@
       "world": "S2",
       "order": 15,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 11,
       "magneticPreview": false
     },
@@ -166,7 +166,7 @@
       "world": "S2",
       "order": 16,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 12,
       "magneticPreview": false
     },
@@ -176,7 +176,7 @@
       "world": "S2",
       "order": 17,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 13,
       "magneticPreview": false
     },
@@ -186,7 +186,7 @@
       "world": "S2",
       "order": 18,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 7,
       "magneticPreview": false
     },
@@ -196,7 +196,7 @@
       "world": "S2",
       "order": 19,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 14,
       "magneticPreview": false
     },
@@ -206,7 +206,7 @@
       "world": "S2",
       "order": 20,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "parOps": 16,
       "magneticPreview": false
     },
@@ -216,7 +216,7 @@
       "world": "preview",
       "order": 21,
       "status": "ready",
-      "sourceFile": "levels/formal",
+      "sourceFile": "formal",
       "backgroundOnly": true
     }
   ]

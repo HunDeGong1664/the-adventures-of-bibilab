@@ -20,7 +20,7 @@ const { GameRules } = require('../.tmp/rules/core/GameRules.js');
 const { FIXED_STEP_MS: STEP } = require('../.tmp/rules/core/LevelTypes.js');
 
 const readJson = async (url) => JSON.parse(await readFile(url, 'utf8'));
-const raw = await readJson(new URL('../assets/resources/levels/formal.json', import.meta.url));
+const raw = await readJson(new URL('../assets/level-data/formal.json', import.meta.url));
 const product = await readJson(new URL('./product-data/levels-v0.5.json', import.meta.url));
 const solutions = await readJson(new URL('./product-data/solutions-5.json', import.meta.url));
 const levels = normalizeLevelFile(raw, 'formal.json');

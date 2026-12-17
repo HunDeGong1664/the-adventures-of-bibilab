@@ -9,9 +9,9 @@ const { normalizeLevelFile } = require('../.tmp/rules/core/LevelLoader.js');
 const { GameRules } = require('../.tmp/rules/core/GameRules.js');
 const { FIXED_STEP_MS } = require('../.tmp/rules/core/LevelTypes.js');
 
-const source = await readFile(new URL('../assets/resources/levels/samples.json', import.meta.url), 'utf8');
+const source = await readFile(new URL('./test-data/samples.json', import.meta.url), 'utf8');
 const levels = normalizeLevelFile(JSON.parse(source), 'samples.json');
-const formalSource = await readFile(new URL('../assets/resources/levels/formal.json', import.meta.url), 'utf8');
+const formalSource = await readFile(new URL('../assets/level-data/formal.json', import.meta.url), 'utf8');
 const formalLevels = normalizeLevelFile(JSON.parse(formalSource), 'formal.json');
 const productSolutions = JSON.parse(await readFile(new URL('./product-data/solutions-5.json', import.meta.url), 'utf8'));
 const byId = Object.fromEntries(levels.map((level) => [level.id, level]));

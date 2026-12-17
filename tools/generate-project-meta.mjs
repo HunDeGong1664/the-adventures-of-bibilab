@@ -32,8 +32,7 @@ const sceneMeta = (uuid) => ({
 
 const ids = {
   'assets': 'b1c0de01-0000-4000-8000-000000000001',
-  'assets/resources': 'b1c0de01-0000-4000-8000-000000000002',
-  'assets/resources/levels': 'b1c0de01-0000-4000-8000-000000000003',
+  'assets/level-data': 'b1c0de01-0000-4000-8000-000000000003',
   'assets/scripts': 'b1c0de01-0000-4000-8000-000000000004',
   'assets/scripts/core': 'b1c0de01-0000-4000-8000-000000000005',
   'assets/scripts/input': 'b1c0de01-0000-4000-8000-000000000006',
@@ -48,10 +47,8 @@ const ids = {
   'assets/scripts/input/TouchControls.ts': 'f05c1a10-7c42-4f4a-9a5e-0c50a5000006',
   'assets/scripts/platform/PlatformConfig.ts': 'f05c1a10-7c42-4f4a-9a5e-0c50a5000007',
   'assets/scripts/render/GridRenderer.ts': 'f05c1a10-7c42-4f4a-9a5e-0c50a5000008',
-  'assets/resources/levels/samples.json': 'a05c1a10-7c42-4f4a-9a5e-0c50a5000001',
-  'assets/resources/levels/formal.json': 'a05c1a10-7c42-4f4a-9a5e-0c50a5000002',
-  'assets/resources/levels/manifest.json': 'a05c1a10-7c42-4f4a-9a5e-0c50a5000003',
-  'assets/resources/levels/level.schema.json': 'a05c1a10-7c42-4f4a-9a5e-0c50a5000004',
+  'assets/level-data/formal.json': 'a05c1a10-7c42-4f4a-9a5e-0c50a5000002',
+  'assets/level-data/manifest.json': 'a05c1a10-7c42-4f4a-9a5e-0c50a5000003',
   'assets/scenes/main.scene': 'c05c1a10-7c42-4f4a-9a5e-0c50a5000001',
 };
 
@@ -62,7 +59,18 @@ for (const [path, uuid] of Object.entries(ids)) {
   const stat = await import('node:fs/promises').then((fs) => fs.stat(absolute));
   const metaPath = `${absolute}.meta`;
   const value = stat.isDirectory()
-    ? folderMeta(uuid)
+    ? path === 'assets/level-data'
+      ? {
+          ...folderMeta(uuid),
+          userData: {
+            isBundle: true,
+            bundleName: 'level-data',
+            priority: 1,
+            compressionType: 'subpackage',
+            isRemoteBundle: false,
+          },
+        }
+      : folderMeta(uuid)
     : path.endsWith('.ts')
       ? scriptMeta(uuid, path)
       : jsonMeta(uuid);

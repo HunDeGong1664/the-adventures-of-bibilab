@@ -1,0 +1,19 @@
+{
+  "platform": "wechatgame",
+  "buildPath": "project://build",
+  "outputName": "wechatgame",
+  "startScene": "c05c1a10-7c42-4f4a-9a5e-0c50a5000001",
+  "debug": false,
+  "sourceMaps": false,
+  "md5Cache": true,
+  "mainBundleCompressionType": "merge_dep",
+  "mainBundleIsRemote": false,
+  "packages": {
+    "wechatgame": {
+      "appid": "wx0974c1e1c2d81033",
+      "orientation": "landscape",
+      "separateEngine": false,
+      "startSceneAssetBundle": false
+    }
+  }
+}

@@ -15,7 +15,8 @@
     "check:scene": "node tools/check-scene.mjs",
     "typecheck:cocos": "tsc -p tsconfig.cocos-check.json --noEmit",
     "check:wechat-budget": "node tools/check-wechat-budget.mjs",
-    "verify": "npm run check:levels && npm run verify:formal && npm run verify:solutions && npm run check:scene && npm run typecheck && npm run typecheck:cocos && npm run test:rules"
+    "check:package": "node tools/check-package-config.mjs",
+    "verify": "npm run check:levels && npm run verify:formal && npm run verify:solutions && npm run check:scene && npm run check:package && npm run typecheck && npm run typecheck:cocos && npm run test:rules"
   },
   "devDependencies": {
     "@cocos/creator-types": "3.8.8",

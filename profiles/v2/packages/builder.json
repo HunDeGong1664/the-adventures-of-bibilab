@@ -6,12 +6,15 @@
     "startScene": "c05c1a10-7c42-4f4a-9a5e-0c50a5000001",
     "buildPath": "project://build",
     "outputName": "wechatgame",
+    "debug": false,
+    "sourceMaps": false,
+    "md5Cache": true,
     "mainBundleCompressionType": "merge_dep",
     "mainBundleIsRemote": false
   },
   "wechatgame": {
     "orientation": "landscape",
-    "appid": "touristappid",
+    "appid": "wx0974c1e1c2d81033",
     "separateEngine": false,
     "startSceneAssetBundle": false
   }
