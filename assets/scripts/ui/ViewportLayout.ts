@@ -115,7 +115,7 @@ export function calculateControlLayout(safeInput: CenterRect, compact: boolean):
   return {
     size,
     leftX,
-    rightX: leftX + size + 12,
+    rightX: leftX + directionHitHalf * 2 + 10,
     jumpX: rightEdge - jumpHitHalf,
     bottomY: safe.y + 12 + directionHitHalf,
     topY: safe.y + safe.height - 40,

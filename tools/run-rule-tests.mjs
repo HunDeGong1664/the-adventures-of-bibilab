@@ -438,6 +438,34 @@ test('jump input buffers for 90ms and retains horizontal direction after takeoff
   assert.equal(player.facing, 1, 'horizontal input remains held through the jump');
 });
 
+test('coyote time allows a jump shortly after support disappears but not after 90ms', () => {
+  const makeUnsupported = () => {
+    const game = rules(0, (level) => {
+      level.source = 'mechanism-sample';
+      level.player = { x: 2, y: 5 };
+      level.stones = [];
+    });
+    // Isolate the short support-loss window from the game's deterministic
+    // gravity/landing behavior. Private implementation is accessible in this
+    // JS rule harness; production code remains strictly typed.
+    game.updateGravity = () => {};
+    return game;
+  };
+
+  const early = makeUnsupported();
+  advance(early, FIXED_STEP_MS, idle);
+  early.jump();
+  advance(early, FIXED_STEP_MS, idle);
+  assert.equal(early.snapshot().player.airborne, true, 'jump accepted inside coyote window');
+
+  const late = makeUnsupported();
+  advance(late, 110, idle);
+  late.jump();
+  advance(late, FIXED_STEP_MS, idle);
+  assert.equal(late.snapshot().player.airborne, false, 'no jump after coyote window expires');
+  assert.equal(late.snapshot().player.jumpElapsedMs, 0);
+});
+
 test('LevelFlow L001→L002 auto and manual next invoke the real next-level callback once', () => {
   for (const manual of [false, true]) {
     const flow = new LevelFlow();
@@ -490,6 +518,8 @@ test('expanded control hit boxes meet 44px minimum and stay inside safe area', (
     const jumpHit = controls.size * 1.18 * 1.25;
     assert.ok(directionHit >= 44 && jumpHit >= 44);
     assert.ok(controls.leftX - directionHit / 2 >= safe.x);
+    assert.ok(controls.rightX - directionHit / 2 >= controls.leftX + directionHit / 2 + 8,
+      'direction hit boxes must not overlap');
     assert.ok(controls.rightX + directionHit / 2 <= safe.x + safe.width);
     assert.ok(controls.jumpX + jumpHit / 2 <= safe.x + safe.width);
     assert.ok(controls.bottomY - directionHit / 2 >= safe.y);
