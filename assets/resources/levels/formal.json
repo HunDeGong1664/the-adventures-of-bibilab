@@ -10,7 +10,7 @@
     },
     "coordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
     "par_ops_source": "v3.3 levels-120.csv（L001–L020），未经修改",
-    "ruleset": "v0.5-grid-v1：移动 1 格=1 op；低跳（上 1 格 + 前进 1 格）=1 op；推石 1 格=1 op；顶击=1 op；冰石被推后滑行至阻挡；石块可叠；推向已占格且上方空=叠放",
+    "ruleset": "v0.5-grid-v1：移动 1 格=1 op；低跳（上 1 格 + 前进 1 格）=1 op；推石 1 格=1 op；顶击=1 op；冰石被推后滑行至阻挡；石块可叠；推向已占格且上方空=叠放；下降必须由方向输入显式触发（1 op，无自动掉落）",
     "verification": {
       "zero_skill_zero_item_zero_hint": true,
       "magnet_disabled_solvable": true,
@@ -19,7 +19,20 @@
     "limitations": [
       "L010 磁石仅背景，无磁石实体，禁用后可直接求解（G6 在数据层天然满足）",
       "L006 缺口/填坑以“推石+跳上”实现，未建模石块落入坑内成桥；par 不受影响"
-    ]
+    ],
+    "gravity": {
+      "auto_fall": false,
+      "descent_action": "step_down",
+      "descent_ops": 1,
+      "affected_levels": [
+        "L011",
+        "L014",
+        "L016",
+        "L017"
+      ],
+      "note": "机制样例（gdemo）保留重力，不参与 par 复算"
+    },
+    "revision": "v0.5.1（L011/L014/L016/L017 石块 y9→y8；par 不变）"
   },
   "levels": [
     {
@@ -742,8 +755,8 @@
       "stones": [
         {
           "id": "L011-stone-1",
-          "x": 7,
-          "y": 2,
+          "x": 6,
+          "y": 3,
           "material": "normal",
           "awake": false
         }
@@ -772,6 +785,20 @@
           "min_ops": 6,
           "matches_par": true,
           "ruleset": "v0.5-grid-v1"
+        },
+        "revision": {
+          "from": {
+            "x": 7,
+            "y": 9
+          },
+          "to": {
+            "x": 6,
+            "y": 8
+          },
+          "why": "石块原先与井口同一行（y=9），把井口封死：下井要求井口为空、顶击要求井口有石，互斥。上移到 y=8 且放在有地板的列，井口留空。",
+          "hit_reachable": true,
+          "hit_cost_ops": 1,
+          "par_changed": false
         },
         "productGridOrigin": "left-top",
         "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
@@ -958,8 +985,8 @@
       "stones": [
         {
           "id": "L014-stone-1",
-          "x": 11,
-          "y": 2,
+          "x": 10,
+          "y": 3,
           "material": "normal",
           "awake": false
         }
@@ -988,6 +1015,20 @@
           "min_ops": 10,
           "matches_par": true,
           "ruleset": "v0.5-grid-v1"
+        },
+        "revision": {
+          "from": {
+            "x": 11,
+            "y": 9
+          },
+          "to": {
+            "x": 10,
+            "y": 8
+          },
+          "why": "石块原先与井口同一行（y=9），把井口封死：下井要求井口为空、顶击要求井口有石，互斥。上移到 y=8 且放在有地板的列，井口留空。",
+          "hit_reachable": true,
+          "hit_cost_ops": 1,
+          "par_changed": false
         },
         "productGridOrigin": "left-top",
         "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
@@ -1097,8 +1138,8 @@
       "stones": [
         {
           "id": "L016-stone-1",
-          "x": 13,
-          "y": 2,
+          "x": 12,
+          "y": 3,
           "material": "normal",
           "awake": false
         }
@@ -1127,6 +1168,20 @@
           "min_ops": 12,
           "matches_par": true,
           "ruleset": "v0.5-grid-v1"
+        },
+        "revision": {
+          "from": {
+            "x": 13,
+            "y": 9
+          },
+          "to": {
+            "x": 12,
+            "y": 8
+          },
+          "why": "石块原先与井口同一行（y=9），把井口封死：下井要求井口为空、顶击要求井口有石，互斥。上移到 y=8 且放在有地板的列，井口留空。",
+          "hit_reachable": true,
+          "hit_cost_ops": 1,
+          "par_changed": false
         },
         "productGridOrigin": "left-top",
         "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
@@ -1166,8 +1221,8 @@
       "stones": [
         {
           "id": "L017-stone-1",
-          "x": 14,
-          "y": 2,
+          "x": 13,
+          "y": 3,
           "material": "normal",
           "awake": false
         }
@@ -1197,6 +1252,20 @@
           "min_ops": 13,
           "matches_par": true,
           "ruleset": "v0.5-grid-v1"
+        },
+        "revision": {
+          "from": {
+            "x": 14,
+            "y": 9
+          },
+          "to": {
+            "x": 13,
+            "y": 8
+          },
+          "why": "石块原先与井口同一行（y=9），把井口封死：下井要求井口为空、顶击要求井口有石，互斥。上移到 y=8 且放在有地板的列，井口留空。",
+          "hit_reachable": true,
+          "hit_cost_ops": 1,
+          "par_changed": false
         },
         "productGridOrigin": "left-top",
         "productCoordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",

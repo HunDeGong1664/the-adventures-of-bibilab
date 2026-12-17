@@ -1,11 +1,18 @@
 {
  "meta": {
-  "version": "v0.5",
+  "version": "v0.5.1",
   "source": "levels-v0.5.json",
   "ruleset": "v0.5-grid-v1",
-  "coordinate": "x 向右、y 向下；grid[y][x]；每步 ops=1",
-  "generated_from": "levels-v0.5.json（未改地图 / 未改目标 / 未改 par）",
-  "finding": "5 关 par 均可达（final_ops == par_ops）。L011/L014/L016/L017 的 par 路径不含顶击，且顶击在这 4 关几何下不可达（石块封住井口）——这就是实机“确定性回放动作数长于 par”的直接原因。"
+  "coordinate": "x 向右、y 向下；grid[y][x]；每步 ops=1；下降显式触发（1 op），无自动掉落",
+  "generated_from": "levels-v0.5.json v0.5.1（L011/L014/L016/L017 石块 y9→y8，par 未改）",
+  "finding_mandatory": "顶击无法成为“必经步”的证明：①顶击只改变材质状态，不移动石块、不改变可站立面；②材质只影响被推后的滑行距离；③能被顶击的石块必在玩家头顶，而头顶格只有两种：井口（玩家无法站立，因而无法从侧面推它）或有地板的通道（可以推，但普通石也能推到同一位置，只是需要多推几次）。因此任何含顶击的解，删掉顶击后仍可达，且 ops 不增；最短解必然不含顶击。结论：这不是某一关的问题，换 L014/L017 同样不成立，需要改规则（例如“顶击后石块失支撑下落 1 格”或“冰石可滑过 1 格缺口”）才能做出真正的必经。",
+  "par_unchanged": {
+   "L011": 6,
+   "L013": 10,
+   "L014": 10,
+   "L016": 12,
+   "L017": 13
+  }
  },
  "levels": [
   {
@@ -74,8 +81,8 @@
     },
     {
      "step": 5,
-     "action": "jump_right",
-     "desc": "低跳（上 1 格）",
+     "action": "step_down_right",
+     "desc": "下 1 格（显式下降，进井）",
      "ops": 1,
      "cum_ops": 5,
      "from": {
@@ -84,18 +91,18 @@
      },
      "to": {
       "x": 7,
-      "y": 8
+      "y": 10
      }
     },
     {
      "step": 6,
-     "action": "step_down_right",
-     "desc": "下 1 格（进井）",
+     "action": "jump_right",
+     "desc": "低跳（上 1 格）",
      "ops": 1,
      "cum_ops": 6,
      "from": {
       "x": 7,
-      "y": 8
+      "y": 10
      },
      "to": {
       "x": 8,
@@ -106,9 +113,10 @@
    "final_ops": 6,
    "par_reachable": true,
    "mechanic_used_in_path": false,
-   "mechanic_forced": false,
-   "note": "石块与井口同一行（y=9），把 1 格宽的井口封死：下井要求井口为空，顶击要求井口有石，两者互斥，因此“下井+顶击”在现有数据上不可达。",
-   "proposed_fix": "把石块上移 1 格到 y=8（悬空石，符合顶击视觉）；或去掉井、把石块放在走廊正上方 y=8。par 不变。"
+   "hit_reachable": true,
+   "hit_cost_ops": 1,
+   "hit_in_par_path": false,
+   "note": "石块上移到 (6,8)，位于有地板的列，井口 (7,9) 留空。站到 (6,9) 即可顶击上方石块（1 op）；顶击不进入 par 路径，par 仍为 6。"
   },
   {
    "level_id": "L013",
@@ -288,9 +296,10 @@
    "final_ops": 10,
    "par_reachable": true,
    "mechanic_used_in_path": true,
-   "mechanic_forced": true,
-   "note": "顶击同样不可达（石块封井口），但 par 路径真实包含推石与叠石，机制已被使用，可直接作为确定性回放。",
-   "proposed_fix": "若要求两块石都参与，把第二块移出井口即可；par 不变。"
+   "hit_reachable": false,
+   "hit_cost_ops": 0,
+   "hit_in_par_path": false,
+   "note": "未改动（本轮只改 4 关）。路径含推石与叠石，可直接作确定性回放。"
   },
   {
    "level_id": "L014",
@@ -418,8 +427,8 @@
     },
     {
      "step": 9,
-     "action": "jump_right",
-     "desc": "低跳（上 1 格）",
+     "action": "step_down_right",
+     "desc": "下 1 格（显式下降，进井）",
      "ops": 1,
      "cum_ops": 9,
      "from": {
@@ -428,18 +437,18 @@
      },
      "to": {
       "x": 11,
-      "y": 8
+      "y": 10
      }
     },
     {
      "step": 10,
-     "action": "step_down_right",
-     "desc": "下 1 格（进井）",
+     "action": "jump_right",
+     "desc": "低跳（上 1 格）",
      "ops": 1,
      "cum_ops": 10,
      "from": {
       "x": 11,
-      "y": 8
+      "y": 10
      },
      "to": {
       "x": 12,
@@ -450,9 +459,10 @@
    "final_ops": 10,
    "par_reachable": true,
    "mechanic_used_in_path": false,
-   "mechanic_forced": false,
-   "note": "同 L011：石块封住井口，无法下井顶击。",
-   "proposed_fix": "同 L011。若要让三态循环成为必经，需要“冰石推得更远才能当垫脚”的依赖链，会改变 par，需另行批准。"
+   "hit_reachable": true,
+   "hit_cost_ops": 1,
+   "hit_in_par_path": false,
+   "note": "石块上移到 (10,8)，井口 (11,9) 留空。站到 (10,9) 可顶击（1 op）；par 仍为 10。"
   },
   {
    "level_id": "L016",
@@ -610,8 +620,8 @@
     },
     {
      "step": 11,
-     "action": "jump_right",
-     "desc": "低跳（上 1 格）",
+     "action": "step_down_right",
+     "desc": "下 1 格（显式下降，进井）",
      "ops": 1,
      "cum_ops": 11,
      "from": {
@@ -620,18 +630,18 @@
      },
      "to": {
       "x": 13,
-      "y": 8
+      "y": 10
      }
     },
     {
      "step": 12,
-     "action": "step_down_right",
-     "desc": "下 1 格（进井）",
+     "action": "jump_right",
+     "desc": "低跳（上 1 格）",
      "ops": 1,
      "cum_ops": 12,
      "from": {
       "x": 13,
-      "y": 8
+      "y": 10
      },
      "to": {
       "x": 14,
@@ -642,9 +652,10 @@
    "final_ops": 12,
    "par_reachable": true,
    "mechanic_used_in_path": false,
-   "mechanic_forced": false,
-   "note": "同 L011。",
-   "proposed_fix": "同 L011。"
+   "hit_reachable": true,
+   "hit_cost_ops": 1,
+   "hit_in_par_path": false,
+   "note": "石块上移到 (12,8)，井口 (13,9) 留空，顶击可达（站 (12,9)，1 op）。但“顶击成为必经”在 v0.5-grid-v1 下不可实现，原因见文件 meta.finding_mandatory。par 仍为 12。"
   },
   {
    "level_id": "L017",
@@ -817,8 +828,8 @@
     },
     {
      "step": 12,
-     "action": "jump_right",
-     "desc": "低跳（上 1 格）",
+     "action": "step_down_right",
+     "desc": "下 1 格（显式下降，进井）",
      "ops": 1,
      "cum_ops": 12,
      "from": {
@@ -827,18 +838,18 @@
      },
      "to": {
       "x": 14,
-      "y": 8
+      "y": 10
      }
     },
     {
      "step": 13,
-     "action": "step_down_right",
-     "desc": "下 1 格（进井）",
+     "action": "jump_right",
+     "desc": "低跳（上 1 格）",
      "ops": 1,
      "cum_ops": 13,
      "from": {
       "x": 14,
-      "y": 8
+      "y": 10
      },
      "to": {
       "x": 15,
@@ -849,9 +860,10 @@
    "final_ops": 13,
    "par_reachable": true,
    "mechanic_used_in_path": false,
-   "mechanic_forced": false,
-   "note": "同 L011。",
-   "proposed_fix": "同 L011。"
+   "hit_reachable": true,
+   "hit_cost_ops": 1,
+   "hit_in_par_path": false,
+   "note": "石块上移到 (13,8)，井口 (14,9) 留空。站到 (13,9) 可顶击（1 op）；par 仍为 13。"
   }
  ]
 }

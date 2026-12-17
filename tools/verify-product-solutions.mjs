@@ -28,6 +28,12 @@ const idle = { left: false, right: false };
 const runtimePoint = (point) => ({ x: point.x, y: 11 - point.y });
 const samePoint = (state, point) => state.player.x === point.x && state.player.y === point.y;
 const expectedPar = { L011: 6, L013: 10, L014: 10, L016: 12, L017: 13 };
+const expectedHitPoints = {
+  L011: { x: 6, y: 9 },
+  L014: { x: 10, y: 9 },
+  L016: { x: 12, y: 9 },
+  L017: { x: 13, y: 9 },
+};
 assert.deepEqual(solutions.levels.map((level) => level.level_id), Object.keys(expectedPar));
 const results = [];
 
@@ -57,11 +63,14 @@ for (const solution of solutions.levels) {
 
   const game = new GameRules();
   game.load(level);
+  const row9 = source.grid[9];
   const row10 = source.grid[10];
   const row11 = source.grid[11];
-  const sealingStone = source.stones.find((stone) => stone.y === 9
-    && row10[stone.x] === '.' && row11[stone.x] === 'F');
-  const sealedWell = !!sealingStone && sealingStone.x === source.exit.x - 1;
+  const wellX = source.exit.x - 1;
+  const wellOpen = row9[wellX] === '.' && row10[wellX] === '.' && row11[wellX] === 'F';
+  const productHitPoint = solution.hit_reachable
+    ? { x: source.stones[0].x, y: 9 }
+    : null;
   let completed = true;
   let divergence = null;
   let acceptedOps = 0;
@@ -205,7 +214,10 @@ for (const solution of solutions.levels) {
     acceptedOps,
     divergence,
     stepDownAccounting,
-    sealedWell,
+    wellOpen,
+    productHitPoint,
+    hitReachableByMetadata: solution.hit_reachable,
+    hitInParPath: solution.hit_in_par_path,
     headHitsInProductPath: solution.actions.filter((action) => action.action.includes('hit')).length,
     cocosHits: finalState.hits,
     actionRows,
@@ -234,8 +246,11 @@ for (const id of ['L011', 'L014', 'L016', 'L017']) {
   assert.equal(result.cocosCompleted, true, `${id}: product no-hit path should currently replay`);
   assert.equal(result.acceptedOps, result.par, `${id}: current Cocos action count differs from par`);
   assert.equal(result.headHitsInProductPath, 0);
-  assert.equal(result.sealedWell, true, `${id}: expected product geometry audit`);
-  assert.equal(result.cocosHits, 0, `${id}: product path must not fabricate head-hit coverage`);
+  assert.equal(result.hitReachableByMetadata, true);
+  assert.equal(result.hitInParPath, false);
+  assert.equal(result.wellOpen, true, `${id}: revised v0.5.1 well must be open`);
+  assert.deepEqual(result.productHitPoint, expectedHitPoints[id]);
+  assert.equal(result.cocosHits, 0, `${id}: product par path contains no head hit`);
 }
 assert.equal(byId.L013.cocosCompleted, true, 'L013: full 10-action product sequence must complete');
 assert.equal(byId.L013.acceptedOps, 10);
@@ -247,42 +262,29 @@ assert.equal(byId.L013.actionRows[9].action, 'push_right');
 assert.equal(byId.L013.actionRows[9].pushDelta, 1);
 assert.equal(byId.L013.actionRows[9].matches, true);
 
-// Regression probe: at a pushable sealing stone, push/stack priority must
-// prevent the old side-entry interception. This is not product head-hit
-// coverage: the supplied par routes contain no hits and the authored geometry
-// still needs a product decision for the teaching objectives.
+// v0.5.1 optional head-hit probes, deliberately outside the par sequence.
+// Walk to the authored hit tile, jump in place once, and verify material-only
+// hit behavior. L016 remains optional; no mandatory-hit rule is introduced.
 const headHitProbes = [];
 for (const id of ['L011', 'L014', 'L016', 'L017']) {
   const solution = solutions.levels.find((item) => item.level_id === id);
   const level = levels.find((item) => item.id === id);
   const game = new GameRules();
   game.load(level);
-  const dirFor = (action) => action.action.includes('left') ? -1 : 1;
-  const runDirectional = (action, stopOnPush = false) => {
+  const hitPoint = runtimePoint(expectedHitPoints[id]);
+  const walkPrefix = solution.actions.slice(0, expectedHitPoints[id].x - 2);
+  for (const action of walkPrefix) {
     const before = game.snapshot();
-    const dir = dirFor(action);
-    const input = { left: dir < 0, right: dir > 0 };
-    let events = [];
+    assert.equal(before.player.x + 1, action.to.x, `${id}: probe prefix`);
     for (let i = 0; i < 18; i++) {
-      events.push(...advance(game, 1, input));
-      const state = game.snapshot();
-      if (state.won) break;
-      if (state.player.x !== before.player.x || state.player.y !== before.player.y
-        || (stopOnPush && state.pushes !== before.pushes)) break;
+      advance(game, 1, { left: false, right: true });
+      if (game.snapshot().player.x !== before.player.x) break;
     }
-    events = [...events, ...settle(game)];
-    return events;
-  };
-  // Walk to the adjacent stone, then add one deliberate right press outside
-  // the product sequence. A viable push must win over enter-well.
-  for (const action of solution.actions.slice(0, -2)) runDirectional(action);
-  const beforeEntry = game.snapshot();
-  const beforePushes = beforeEntry.pushes;
-  const entryEvents = runDirectional({ action: 'walk_right' }, true);
-  const afterEntry = game.snapshot();
-  const pushed = afterEntry.pushes === beforePushes + 1;
-  const enteredWell = entryEvents.some((event) => event.text === 'enter-well');
-  const beforeHits = afterEntry.hits;
+    settle(game);
+  }
+  const beforeHit = game.snapshot();
+  assert.deepEqual([beforeHit.player.x, beforeHit.player.y], [hitPoint.x, hitPoint.y], `${id}: hit stance`);
+  const stoneBefore = { x: beforeHit.stones[0].x, y: beforeHit.stones[0].y, material: beforeHit.stones[0].material };
   game.jump();
   let wasAirborne = false;
   for (let i = 0; i < 60; i++) {
@@ -295,20 +297,24 @@ for (const id of ['L011', 'L014', 'L016', 'L017']) {
   const afterHit = game.snapshot();
   headHitProbes.push({
     id,
-    pushPriority: pushed,
-    enterWellEvent: enteredWell,
-    hitsAfterInPlaceJump: afterHit.hits - beforeHits,
-    playerAfterProbe: { x: afterEntry.player.x, y: afterEntry.player.y },
+    stance: expectedHitPoints[id],
+    hits: afterHit.hits - beforeHit.hits,
+    materialBefore: stoneBefore.material,
+    materialAfter: afterHit.stones[0].material,
+    stoneMoved: afterHit.stones[0].x !== stoneBefore.x || afterHit.stones[0].y !== stoneBefore.y,
+    inParPath: false,
+    mandatory: false,
   });
 }
 for (const probe of headHitProbes) {
-  assert.equal(probe.pushPriority, true, `${probe.id}: viable push must win over enter-well`);
-  assert.equal(probe.enterWellEvent, false, `${probe.id}: push was intercepted by enter-well`);
-  assert.equal(probe.hitsAfterInPlaceJump, 0, `${probe.id}: pushed-away stone must not fabricate head-hit coverage`);
+  assert.equal(probe.hits, 1, `${probe.id}: optional head hit should be reachable`);
+  assert.equal(probe.materialBefore, 'normal');
+  assert.equal(probe.materialAfter, 'ice', `${probe.id}: first hit changes normal→ice`);
+  assert.equal(probe.stoneMoved, false, `${probe.id}: hit is material-only`);
 }
-console.log('PUSH-PRIORITY PROBES (not product head-hit reachability evidence):');
+console.log('OPTIONAL HEAD-HIT PROBES (outside par; L016 is not mandatory):');
 for (const probe of headHitProbes) {
-  console.log(`  ${probe.id}: pushPriority=${probe.pushPriority}, enter-well=${probe.enterWellEvent}, hitsAfterInPlaceJump=${probe.hitsAfterInPlaceJump}`);
+  console.log(`  ${probe.id}: stance=${probe.stance.x},${probe.stance.y}, hits=${probe.hits}, ${probe.materialBefore}→${probe.materialAfter}, stoneMoved=${probe.stoneMoved}`);
 }
 
 const report = {

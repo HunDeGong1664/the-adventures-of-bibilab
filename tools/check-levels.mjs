@@ -66,6 +66,7 @@ for (let index = 0; index < product.levels.length; index++) {
   assert.equal(level.metadata.order, index + 1, label);
   assert.equal(level.metadata.magneticPreview, source.magnet_preview, label);
   assert.deepEqual(level.metadata.solver, source.solver, `${label}: solver metadata changed`);
+  assert.deepEqual(level.metadata.revision, source.revision, `${label}: revision metadata changed`);
   assert.equal(level.player.x, source.start.x, `${label}: start x`);
   assert.equal(level.player.y, 11 - source.start.y, `${label}: start y mapping`);
   assert.equal(level.exit.x, source.exit.x, `${label}: exit x`);

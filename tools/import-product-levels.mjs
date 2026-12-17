@@ -72,6 +72,7 @@ const formalLevels = source.levels.map((level, index) => {
       teaching: level.teaching,
       goal: level.goal,
       solver: level.solver,
+      revision: level.revision,
       productGridOrigin: 'left-top',
       productCoordinate: source.meta.coordinate,
       productRuleset: level.solver.ruleset,
