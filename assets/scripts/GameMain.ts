@@ -79,7 +79,6 @@ export class GameMain extends Component {
     this.renderer.setQuality(quality === 'high');
 
     this.titleLabel = makeLabel(this.node, 'hud-title', 0, 239, 430, 22);
-    this.titleLabel.string = '快来推石头 v0.5';
     this.statusLabel = makeLabel(this.node, 'hud-status', 0, 211, 700, 16);
     this.hintLabel = makeLabel(this.node, 'hud-hint', 0, -198, 700, 15);
     this.hintLabel.color = new Color(181, 198, 211, 255);
@@ -155,7 +154,7 @@ export class GameMain extends Component {
     } catch (error) {
       this.loading = false;
       this.errorText = `关卡加载失败: ${(error as Error).message}`;
-      this.titleLabel.string = '快来推石头 v0.5';
+      this.titleLabel.string = '小石灵 v0.5';
       this.statusLabel.string = this.errorText;
       this.hintLabel.string = '请检查 resources/levels JSON 与 Creator 导入日志。';
       console.error(this.errorText, error);

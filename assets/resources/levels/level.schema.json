@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://github.com/HunDeGong1664/the-adventures-of-bibilab/levels/level.schema.json",
-  "title": "快来推石头 v0.5 level file",
+  "title": "小石灵 v0.5 level file",
   "description": "20×12 grid. x increases right, y increases up. rows are top-to-bottom (row 0 = y=11). P/E/S/I/B may be used in rows; explicit player/exit/stones are recommended for product data. formal.json contains the mapped product L001–L020; samples.json retains three mechanism samples.",
   "type": "object",
   "required": ["schemaVersion", "levels"],
