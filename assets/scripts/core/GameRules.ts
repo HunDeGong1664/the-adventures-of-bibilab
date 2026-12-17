@@ -25,6 +25,7 @@ interface PushSession {
 
 interface JumpRequest {
   boosted: boolean;
+  remainingMs: number;
 }
 
 export interface ChargeView {
@@ -60,6 +61,9 @@ export class GameRules {
   private checkpoint: WorldState | null = null;
   private push: PushSession = this.emptyPush();
   private jumpRequest: JumpRequest | null = null;
+  private previousDirection: Direction | 0 = 0;
+  private coyoteRemainingMs = 0;
+  private coyoteArmed = false;
   private gravityAccumulatorMs = 0;
   private fallBounces = new Map<string, number>();
   private lastTime = 0;
@@ -72,6 +76,9 @@ export class GameRules {
     this.checkpoint = null;
     this.push = this.emptyPush();
     this.jumpRequest = null;
+    this.previousDirection = 0;
+    this.coyoteRemainingMs = 0;
+    this.coyoteArmed = false;
     this.gravityAccumulatorMs = 0;
     this.fallBounces.clear();
     this.state = {
@@ -199,6 +206,9 @@ export class GameRules {
     this.checkpoint = null;
     this.push = this.emptyPush();
     this.jumpRequest = null;
+    this.previousDirection = 0;
+    this.coyoteRemainingMs = 0;
+    this.coyoteArmed = false;
     if (this.history.length > 0) {
       this.state = this.history.pop()!;
       this.state.won = this.checkWin(false);
@@ -215,14 +225,33 @@ export class GameRules {
     return this.load(this.level);
   }
 
-  /** Requested jump; the next fixed tick starts it. Presses while airborne are ignored. */
+  /** Buffer a short early press; a landed player consumes it on a fixed tick. */
   jump(): void {
-    if (!this.state.won && !this.state.player.airborne) this.jumpRequest = { boosted: false };
+    this.requestJump(false);
   }
 
   /** For test replay and platform event adapters. */
   requestBounceJump(): void {
-    if (!this.state.won && !this.state.player.airborne) this.jumpRequest = { boosted: true };
+    this.requestJump(true);
+  }
+
+  private requestJump(boosted: boolean): void {
+    if (this.state.won) return;
+    // A bounce request may replace an ordinary buffered request, but repeated
+    // touch events must not extend the window indefinitely.
+    if (!this.jumpRequest || (boosted && !this.jumpRequest.boosted)) {
+      this.jumpRequest = { boosted, remainingMs: FEEL.jumpBufferMs };
+    }
+  }
+
+  private canStartJump(player: PlayerState): boolean {
+    if (!player.airborne) {
+      // Product well exits intentionally jump from an air cell. Do not turn
+      // that documented action into a grounded-only/coyote restriction.
+      if (this.level.source === 'product-data' || this.supports(player.x, player.y - 1)) return true;
+      return this.coyoteRemainingMs > 0;
+    }
+    return false;
   }
 
   private direction(input: InputState): Direction | 0 {
@@ -243,6 +272,8 @@ export class GameRules {
     if (this.state.won) return this.snapshot();
 
     const dir = this.direction(input);
+    const freshDirection = dir !== 0 && dir !== this.previousDirection;
+    this.previousDirection = dir;
     const player = this.state.player;
 
     if (this.push.releasedSuccessMs > 0) {
@@ -253,10 +284,29 @@ export class GameRules {
       }
     }
 
+    if (!player.airborne && !this.supports(player.x, player.y - 1)) {
+      if (!this.coyoteArmed) {
+        this.coyoteArmed = true;
+        this.coyoteRemainingMs = FEEL.coyoteTimeMs;
+      } else {
+        this.coyoteRemainingMs = Math.max(0, this.coyoteRemainingMs - dt);
+      }
+    } else if (!player.airborne) {
+      this.coyoteArmed = false;
+      this.coyoteRemainingMs = 0;
+    }
+
     if (this.jumpRequest) {
       const request = this.jumpRequest;
-      this.jumpRequest = null;
-      if (!player.airborne) this.startJump(request.boosted, dir);
+      if (this.canStartJump(player)) {
+        this.jumpRequest = null;
+        this.coyoteRemainingMs = 0;
+        this.coyoteArmed = false;
+        this.startJump(request.boosted, dir);
+      } else {
+        request.remainingMs = Math.max(0, request.remainingMs - dt);
+        if (request.remainingMs === 0) this.jumpRequest = null;
+      }
     }
 
     if (player.airborne) {
@@ -268,7 +318,7 @@ export class GameRules {
     } else if (dir !== 0) {
       player.facing = dir;
       this.push.rewinding = false;
-      this.updateDirectionalAction(dt, dir);
+      this.updateDirectionalAction(dt, dir, input, freshDirection);
     } else {
       this.releaseDirection(dt);
     }
@@ -290,7 +340,12 @@ export class GameRules {
     else this.push.heldMs = Math.max(0, this.push.heldMs - dt);
   }
 
-  private updateDirectionalAction(dt: number, dir: Direction): void {
+  private updateDirectionalAction(
+    dt: number,
+    dir: Direction,
+    input: InputState,
+    freshDirection: boolean,
+  ): void {
     const player = this.state.player;
     const targetX = player.x + dir;
     const stone = this.stoneAt(targetX, player.y);
@@ -311,15 +366,19 @@ export class GameRules {
     }
 
     if (!stone) {
-      const sameWalk = this.push.direction === dir && this.push.stoneId === null;
+      const sameWalk = !freshDirection && this.push.direction === dir && this.push.stoneId === null;
       if (!sameWalk) {
         this.push = this.emptyPush();
         this.push.direction = dir;
-        this.push.lastStepMs = FEEL.walkIntervalMs;
+        // A fresh press is immediate; only subsequent held repeats wait for
+        // walkIntervalMs. The input edge also survives same-frame tap/release.
+        this.push.lastStepMs = freshDirection || input.pressEdge === dir ? FEEL.walkIntervalMs : 0;
       }
       this.push.lastStepMs += dt;
+      const readyToStep = this.push.lastStepMs >= FEEL.walkIntervalMs
+        || input.pressEdge === dir;
       if (this.canWalkTo(targetX, player.y)) {
-        if (this.push.lastStepMs >= FEEL.walkIntervalMs) {
+        if (readyToStep) {
           this.beginCheckpoint();
           this.movePlayer(targetX, player.y);
           this.push.lastStepMs = 0;
@@ -327,7 +386,8 @@ export class GameRules {
           this.emit('step', player.x, player.y);
           this.commitCheckpoint();
         }
-      } else if (this.canOccupy(targetX, player.y - 1) && this.supports(targetX, player.y - 2)) {
+      } else if (this.canOccupy(targetX, player.y - 1) && this.supports(targetX, player.y - 2)
+        && readyToStep) {
         // Step down from a ledge; gravity then settles the player.
         this.beginCheckpoint();
         this.movePlayer(targetX, player.y - 1);
@@ -336,7 +396,7 @@ export class GameRules {
         this.emit('step', player.x, player.y);
         this.commitCheckpoint();
       } else {
-        this.push.lastStepMs = 0;
+        if (readyToStep) this.push.lastStepMs = 0;
         this.emitBlockedThrottled(targetX, player.y);
       }
       return;

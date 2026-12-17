@@ -7,7 +7,8 @@ await compile();
 const require = createRequire(import.meta.url);
 const { normalizeLevel, normalizeLevelFile } = require('../.tmp/rules/core/LevelLoader.js');
 const { GameRules } = require('../.tmp/rules/core/GameRules.js');
-const { FIXED_STEP_MS } = require('../.tmp/rules/core/LevelTypes.js');
+const { FIXED_STEP_MS, DirectionInputBuffer, FEEL } = require('../.tmp/rules/core/LevelTypes.js');
+const { LevelFlow, LEVEL_WIN_TRANSITION_MS } = require('../.tmp/rules/core/LevelFlow.js');
 const { calculateBoardLayout, calculateControlLayout, DESIGN_WIDTH, DESIGN_HEIGHT } = require('../.tmp/rules/ui/ViewportLayout.js');
 
 const source = await readFile(new URL('./test-data/samples.json', import.meta.url), 'utf8');
@@ -49,6 +50,15 @@ function contactRules() {
   return rules(0, (level) => { level.player = { x: 5, y: 1 }; });
 }
 
+function flatWalkRules() {
+  return rules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+}
+
 function pitRules() {
   return rules(0, (level) => {
     level.player = { x: 5, y: 1 };
@@ -71,6 +81,18 @@ function advance(game, ms, input = idle, slice = 1000 / 60) {
 
 function hold(game, direction, ms, slice = 1000 / 60) {
   return advance(game, ms, { left: direction < 0, right: direction > 0 }, slice);
+}
+
+function walkUntilPush(game, direction, stoneId, maxMs = 2000) {
+  const before = stone(game, stoneId);
+  const startX = before.x;
+  let elapsed = 0;
+  while (elapsed < maxMs) {
+    hold(game, direction, FIXED_STEP_MS);
+    elapsed += FIXED_STEP_MS;
+    if (stone(game, stoneId).x !== startX) break;
+  }
+  assert.notEqual(stone(game, stoneId).x, startX, `${stoneId} should be pushed within ${maxMs}ms`);
 }
 
 function stone(game, id) {
@@ -233,8 +255,7 @@ test('pushing a stone into another stone stacks it one cell higher', () => {
 
 test('sample 1 completes: pit base, second stone steps and exit', () => {
   const game = rules(0);
-  hold(game, 1, 350);
-  hold(game, 1, 154);
+  walkUntilPush(game, 1, 'base');
   hold(game, 0, 80);
   assert.deepEqual(game.snapshot().filledPits, ['7,0']);
   const jumpRight = () => {
@@ -271,10 +292,12 @@ test('sample 2 completes: head-hit ice→bounce then high jump to exit', () => {
 
 test('sample 3 completes: ice fills pit then stone steps reach exit', () => {
   const game = rules(2);
-  hold(game, 1, 560);
-  hold(game, 1, 154);
+  walkUntilPush(game, 1, 'ice-stone');
   hold(game, 0, 80);
   assert.deepEqual(game.snapshot().filledPits, ['8,0']);
+  // The ice slides away from the player; walk to the cell adjacent to its
+  // pit bridge before starting the platform-jump sequence.
+  while (game.snapshot().player.x < 7) hold(game, 1, FIXED_STEP_MS);
   const jumpRight = () => {
     game.jump();
     let wasAirborne = false;
@@ -359,6 +382,132 @@ test('L013 product 10-step solution: push/stack wins over well entry and final p
   assert.deepEqual([state.player.x, state.player.y], [level.exit.x, level.exit.y]);
   const finalStone = state.stones.find((item) => item.id === 'L013-stone-2');
   assert.deepEqual([finalStone.x, finalStone.y], [13, 2]);
+});
+
+test('quick direction tap survives same-frame release and walks exactly one cell', () => {
+  const game = flatWalkRules();
+  const input = new DirectionInputBuffer();
+  input.setDirection(1, true);
+  input.setDirection(1, false);
+  game.advance(FIXED_STEP_MS, input.forFixedStep());
+  assert.equal(game.snapshot().player.x, 3, 'one queued press edge is consumed');
+  for (let i = 0; i < 30; i++) game.advance(FIXED_STEP_MS, input.forFixedStep());
+  assert.equal(game.snapshot().player.x, 3, 'release prevents a phantom repeat');
+
+  input.setDirection(-1, true);
+  game.advance(FIXED_STEP_MS, input.forFixedStep());
+  assert.equal(game.snapshot().player.x, 2, 'first left press starts immediately');
+  input.clear();
+});
+
+test('held walking is capped at the 150ms grid cadence and opposing directions stop', () => {
+  assert.ok(FEEL.walkIntervalMs >= 150 && FEEL.walkIntervalMs <= 200);
+  const game = flatWalkRules();
+  const before = game.snapshot().player.x;
+  hold(game, 1, 20);
+  assert.equal(game.snapshot().player.x, before + 1, 'first step is immediate');
+  hold(game, 1, 100);
+  assert.equal(game.snapshot().player.x, before + 1, 'no accelerated second step');
+  hold(game, 1, 60);
+  assert.ok(game.snapshot().player.x >= before + 2, 'next step arrives at about 150ms');
+  const stoppedAt = game.snapshot().player.x;
+  hold(game, 0, 180);
+  advance(game, 300, { left: true, right: true });
+  assert.equal(game.snapshot().player.x, stoppedAt, 'left+right has deterministic stop behavior');
+});
+
+test('jump input buffers for 90ms and retains horizontal direction after takeoff', () => {
+  assert.equal(FEEL.jumpBufferMs, 90);
+  assert.equal(FEEL.coyoteTimeMs, 90);
+  const game = flatWalkRules();
+  game.jump();
+  advance(game, FIXED_STEP_MS, { left: false, right: true });
+  assert.equal(game.snapshot().player.airborne, true, 'grounded press starts on the next fixed step');
+
+  // Advance to 380ms of the 430ms flight, then press within the 90ms buffer.
+  advance(game, 363, { left: false, right: true });
+  assert.equal(game.snapshot().player.airborne, true);
+  game.jump();
+  for (let i = 0; i < 8; i++) {
+    advance(game, FIXED_STEP_MS, { left: false, right: true });
+    if (game.snapshot().player.airborne && game.snapshot().player.jumpElapsedMs < 100) break;
+  }
+  const player = game.snapshot().player;
+  assert.equal(player.airborne, true, 'buffered press starts another jump after landing');
+  assert.ok(player.jumpElapsedMs < 100, `new jump should start promptly, elapsed=${player.jumpElapsedMs}`);
+  assert.equal(player.facing, 1, 'horizontal input remains held through the jump');
+});
+
+test('LevelFlow L001→L002 auto and manual next invoke the real next-level callback once', () => {
+  for (const manual of [false, true]) {
+    const flow = new LevelFlow();
+    flow.enterLevel(0, 20);
+    let nextCalls = 0;
+    const next = () => { nextCalls++; flow.enterLevel(1, 20); };
+    if (manual) {
+      assert.equal(flow.requestManualNext(next), true);
+      assert.equal(nextCalls, 1);
+      assert.equal(flow.view().phase, 'playing');
+    } else {
+      let view = flow.update(FIXED_STEP_MS, true, next);
+      assert.equal(view.phase, 'transition');
+      assert.equal(view.inputLocked, true);
+      flow.update(LEVEL_WIN_TRANSITION_MS - 20, true, next);
+      assert.equal(nextCalls, 0, 'must not skip the 0.4–0.6s transition');
+      view = flow.update(20, true, next);
+      assert.equal(nextCalls, 1);
+      assert.equal(view.phase, 'playing');
+      for (let i = 0; i < 10; i++) flow.update(100, false, next);
+      assert.equal(nextCalls, 1, 'late frames must not double-load');
+    }
+    assert.equal(flow.view().hasNext, true);
+    assert.equal(flow.canManualNext, true);
+  }
+});
+
+test('LevelFlow final level completes without wrapping or calling next', () => {
+  const flow = new LevelFlow();
+  flow.enterLevel(19, 20);
+  let nextCalls = 0;
+  const next = () => { nextCalls++; };
+  assert.equal(flow.canManualNext, false);
+  assert.equal(flow.requestManualNext(next), false);
+  flow.update(16, true, next);
+  const view = flow.update(LEVEL_WIN_TRANSITION_MS, true, next);
+  assert.equal(nextCalls, 0);
+  assert.equal(view.phase, 'completed');
+  assert.equal(view.hasNext, false);
+  assert.equal(view.inputLocked, true);
+  assert.match(view.title, /20/);
+  assert.equal(flow.canManualPrevious, true);
+});
+
+test('expanded control hit boxes meet 44px minimum and stay inside safe area', () => {
+  for (const compact of [false, true]) {
+    const safe = { x: -600, y: -360, width: 1200, height: 720 };
+    const controls = calculateControlLayout(safe, compact);
+    const directionHit = controls.size * 1.25;
+    const jumpHit = controls.size * 1.18 * 1.25;
+    assert.ok(directionHit >= 44 && jumpHit >= 44);
+    assert.ok(controls.leftX - directionHit / 2 >= safe.x);
+    assert.ok(controls.rightX + directionHit / 2 <= safe.x + safe.width);
+    assert.ok(controls.jumpX + jumpHit / 2 <= safe.x + safe.width);
+    assert.ok(controls.bottomY - directionHit / 2 >= safe.y);
+    assert.ok(controls.topY + 48 * 1.25 / 2 <= safe.y + safe.height);
+    assert.ok(controls.undoX - 104 * 1.25 / 2 >= safe.x);
+    assert.ok(controls.nextX + 88 * 1.25 / 2 <= safe.x + safe.width);
+    const utilityBoxes = [
+      [controls.undoX, 104 * 1.25],
+      [controls.restartX, 104 * 1.25],
+      [controls.previousX, 88 * 1.25],
+      [controls.nextX, 88 * 1.25],
+    ];
+    for (let i = 1; i < utilityBoxes.length; i++) {
+      const [prevX, prevW] = utilityBoxes[i - 1];
+      const [x, width] = utilityBoxes[i];
+      assert.ok(x - width / 2 >= prevX + prevW / 2 + 8, `utility hit boxes overlap at ${i}`);
+    }
+  }
 });
 
 test('restart and unlimited undo depth work', () => {

@@ -54,7 +54,11 @@ assert.equal(scene[5]._contentSize.height, 720);
 assert.equal(scene[4]._orthoHeight, 360);
 assert.equal(scene[4]._visibility, 33554432);
 assert.equal(scene[4]._clearFlags, 7);
-assert.equal(scene[4]._color.r, 18);
+assert.deepEqual(
+  { r: scene[4]._color.r, g: scene[4]._color.g, b: scene[4]._color.b },
+  { r: 13, g: 27, b: 43 },
+  'deep-blue cave clear color',
+);
 assert.equal(scene[2]._active, true);
 assert.equal(scene[8]._enabled, true);
 const projectSettings = await readJson('../settings/v2/packages/project.json');

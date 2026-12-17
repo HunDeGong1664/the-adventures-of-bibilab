@@ -30,11 +30,105 @@ export interface ControlActions {
   nextLevel(): void;
 }
 
-interface HoldButton {
+type ButtonVariant = 'direction' | 'jump' | 'utility';
+type ButtonVisualState = 'normal' | 'pressed' | 'disabled';
+
+interface VisualPalette {
+  fill: Color;
+  border: Color;
+  shadow: Color;
+  text: Color;
+}
+
+interface ButtonVisual {
   node: Node;
+  transform: UITransform;
+  graphics: Graphics;
+  label: Label;
+  width: number;
+  height: number;
+  variant: ButtonVariant;
+  state: ButtonVisualState;
+  pointerInside: boolean;
+  disabled: boolean;
+  name: string;
+}
+
+interface HoldButton {
+  visual: ButtonVisual;
   pointerId: number | null;
   direction: Direction;
 }
+
+interface TapButton {
+  visual: ButtonVisual;
+  pointerId: number | null;
+  action: () => void;
+  cancelledPointerId: number | null;
+}
+
+const PALETTES: Record<ButtonVariant, Record<ButtonVisualState, VisualPalette>> = {
+  direction: {
+    normal: {
+      fill: new Color(42, 62, 86, 246),
+      border: new Color(113, 147, 172, 220),
+      shadow: new Color(7, 15, 26, 150),
+      text: new Color(239, 232, 205, 255),
+    },
+    pressed: {
+      fill: new Color(25, 43, 63, 255),
+      border: new Color(244, 205, 116, 255),
+      shadow: new Color(5, 11, 20, 180),
+      text: new Color(255, 226, 151, 255),
+    },
+    disabled: {
+      fill: new Color(45, 53, 64, 190),
+      border: new Color(76, 87, 99, 160),
+      shadow: new Color(7, 12, 19, 100),
+      text: new Color(128, 139, 148, 210),
+    },
+  },
+  jump: {
+    normal: {
+      fill: new Color(43, 133, 105, 248),
+      border: new Color(126, 226, 174, 230),
+      shadow: new Color(7, 28, 27, 160),
+      text: new Color(239, 255, 235, 255),
+    },
+    pressed: {
+      fill: new Color(25, 94, 78, 255),
+      border: new Color(196, 255, 197, 255),
+      shadow: new Color(4, 20, 19, 190),
+      text: new Color(255, 241, 166, 255),
+    },
+    disabled: {
+      fill: new Color(43, 76, 70, 200),
+      border: new Color(78, 111, 102, 170),
+      shadow: new Color(6, 15, 17, 120),
+      text: new Color(139, 165, 155, 220),
+    },
+  },
+  utility: {
+    normal: {
+      fill: new Color(37, 53, 73, 242),
+      border: new Color(91, 119, 143, 210),
+      shadow: new Color(6, 13, 23, 140),
+      text: new Color(220, 231, 237, 255),
+    },
+    pressed: {
+      fill: new Color(22, 37, 54, 255),
+      border: new Color(239, 197, 105, 255),
+      shadow: new Color(4, 10, 18, 180),
+      text: new Color(255, 226, 151, 255),
+    },
+    disabled: {
+      fill: new Color(39, 47, 58, 180),
+      border: new Color(69, 80, 92, 140),
+      shadow: new Color(5, 10, 16, 90),
+      text: new Color(127, 139, 148, 190),
+    },
+  },
+};
 
 function uiNode(name: string, parent: Node, x: number, y: number, width: number, height: number): Node {
   const node = new Node(name);
@@ -46,27 +140,61 @@ function uiNode(name: string, parent: Node, x: number, y: number, width: number,
   return node;
 }
 
-function paintRoundRect(graphics: Graphics, width: number, height: number, color: Color, border?: Color): void {
-  graphics.clear();
-  graphics.fillColor = color;
-  graphics.roundRect(-width / 2, -height / 2, width, height, Math.min(18, height * 0.22));
-  graphics.fill();
-  if (border) {
-    graphics.strokeColor = border;
-    graphics.lineWidth = 3;
-    graphics.roundRect(-width / 2 + 2, -height / 2 + 2, width - 4, height - 4, Math.min(16, height * 0.2));
-    graphics.stroke();
-  }
+function roundedPath(g: Graphics, width: number, height: number, radius: number, yOffset = 0): void {
+  g.roundRect(-width / 2, -height / 2 + yOffset, width, height, radius);
 }
 
-function makeLabel(node: Node, text: string, fontSize: number, color = new Color(245, 247, 250, 255)): Label {
+function paintButton(visual: ButtonVisual): void {
+  const state = visual.disabled
+    ? 'disabled'
+    : visual.state === 'pressed' && !visual.pointerInside ? 'normal' : visual.state;
+  const palette = PALETTES[visual.variant][state];
+  const g = visual.graphics;
+  const w = visual.width;
+  const h = visual.height;
+  const radius = Math.min(18, h * 0.26);
+  const pressed = state === 'pressed' && visual.pointerInside;
+  const yOffset = pressed ? -2 : 0;
+  g.clear();
+
+  // Soft offset slab: no image asset, and no change to the logical hit node.
+  g.fillColor = palette.shadow;
+  roundedPath(g, w, h, radius, -5);
+  g.fill();
+
+  g.fillColor = palette.fill;
+  roundedPath(g, w, h, radius, yOffset);
+  g.fill();
+
+  g.lineWidth = state === 'pressed' ? 4 : 3;
+  g.strokeColor = palette.border;
+  roundedPath(g, w - 3, h - 3, Math.max(4, radius - 1), yOffset);
+  g.stroke();
+
+  if (state !== 'disabled') {
+    g.strokeColor = new Color(255, 255, 255, pressed ? 38 : 28);
+    g.lineWidth = 2;
+    g.moveTo(-w * 0.32, h * 0.28 + yOffset);
+    g.quadraticCurveTo(0, h * 0.43 + yOffset, w * 0.32, h * 0.28 + yOffset);
+    g.stroke();
+  }
+
+  visual.label.color = palette.text;
+  visual.label.node.setPosition(0, yOffset + (visual.variant === 'utility' ? 1 : 0), 0);
+  const scale = state === 'pressed' && visual.pointerInside ? 0.94 : 1;
+  visual.node.setScale(scale, scale, 1);
+}
+
+function makeLabel(parent: Node, text: string, fontSize: number): Label {
+  const node = uiNode('button-label', parent, 0, 0, 1, 1);
   const label = node.addComponent(Label);
   label.string = text;
   label.fontSize = fontSize;
   label.lineHeight = Math.round(fontSize * 1.15);
-  label.color = color;
   label.horizontalAlign = Label.HorizontalAlign.CENTER;
   label.verticalAlign = Label.VerticalAlign.CENTER;
+  label.overflow = Label.Overflow.NONE;
+  label.enableWrapText = false;
   return label;
 }
 
@@ -75,8 +203,11 @@ export class TouchControls extends Component {
   private actions!: ControlActions;
   private left!: HoldButton;
   private right!: HoldButton;
+  private jump!: TapButton;
+  private taps: TapButton[] = [];
   private directionKeys = { left: false, right: false };
   private keyboard = { left: false, right: false };
+  private inputLocked = false;
   private compact = false;
   private safe: SafeRect = { x: -600, y: -360, width: 1200, height: 720 };
 
@@ -95,41 +226,62 @@ export class TouchControls extends Component {
     if (changed && this.actions) this.rebuild();
   }
 
+  /** Lock movement/jump during the win transition and on the final card. */
+  setInputLocked(locked: boolean): void {
+    const changed = this.inputLocked !== locked;
+    this.inputLocked = locked;
+    if (changed && locked) this.clearPointers();
+    if (this.left) this.setDisabled(this.left.visual, locked);
+    if (this.right) this.setDisabled(this.right.visual, locked);
+    if (this.jump) this.setDisabled(this.jump.visual, locked);
+    this.emitDirection();
+  }
+
+  /** Utility taps are locked only while the 0.5s transition is running. */
+  setUtilityLocked(locked: boolean): void {
+    for (const tap of this.taps) this.setDisabled(tap.visual, locked);
+  }
+
+  setNextEnabled(enabled: boolean): void {
+    const next = this.taps.find((tap) => tap.visual.name === 'button-next');
+    if (next) this.setDisabled(next.visual, !enabled);
+  }
+
+  private setDisabled(visual: ButtonVisual, disabled: boolean): void {
+    if (visual.disabled === disabled) return;
+    visual.disabled = disabled;
+    if (disabled) {
+      visual.state = 'normal';
+      visual.pointerInside = false;
+    }
+    paintButton(visual);
+  }
+
   private rebuild(): void {
     if (!this.actions) return;
+    this.clearPointers();
     this.node.removeAllChildren();
+    this.taps = [];
     const layout = calculateControlLayout(this.safe, this.compact);
     const { size, leftX, rightX, jumpX, bottomY: y, topY } = layout;
-    const leftEdge = this.safe.x + 12;
-    const rightEdge = this.safe.x + this.safe.width - 12;
 
     this.left = this.makeHoldButton('touch-left', this.node, leftX, y, size, '←', -1);
     this.right = this.makeHoldButton('touch-right', this.node, rightX, y, size, '→', 1);
+    this.jump = this.makeTapButton(
+      'touch-jump', this.node, jumpX, y, size * 1.18, size, '跳', 'jump',
+      () => this.actions.jump(), true,
+    );
 
-    const jump = this.makeButton('touch-jump', this.node, jumpX, y, size * 1.18, size, '跳', new Color(50, 132, 111, 235));
-    jump.on(Node.EventType.TOUCH_START, (event: EventTouch) => {
-      event.propagationStopped = true;
-      this.actions.jump();
-    }, this);
-
-    this.makeButton('button-undo', this.node, layout.undoX, topY, 92, 38, '撤销 Z', new Color(46, 57, 78, 230))
-      .on(Node.EventType.TOUCH_END, this.guardTap(() => this.actions.undo()), this);
-    this.makeButton('button-restart', this.node, layout.restartX, topY, 92, 38, '重来 R', new Color(46, 57, 78, 230))
-      .on(Node.EventType.TOUCH_END, this.guardTap(() => this.actions.restart()), this);
-    this.makeButton('button-prev', this.node, layout.previousX, topY, 76, 38, '上一关', new Color(46, 57, 78, 230))
-      .on(Node.EventType.TOUCH_END, this.guardTap(() => this.actions.previousLevel()), this);
-    this.makeButton('button-next', this.node, layout.nextX, topY, 76, 38, '下一关', new Color(46, 57, 78, 230))
-      .on(Node.EventType.TOUCH_END, this.guardTap(() => this.actions.nextLevel()), this);
+    this.makeTapButton('button-undo', this.node, layout.undoX, topY, 104, 48, '撤销 Z', 'utility', () => this.actions.undo());
+    this.makeTapButton('button-restart', this.node, layout.restartX, topY, 104, 48, '重来 R', 'utility', () => this.actions.restart());
+    this.makeTapButton('button-prev', this.node, layout.previousX, topY, 88, 48, '上一关', 'utility', () => this.actions.previousLevel());
+    this.makeTapButton('button-next', this.node, layout.nextX, topY, 88, 48, '下一关', 'utility', () => this.actions.nextLevel());
+    this.setInputLocked(this.inputLocked);
+    this.setUtilityLocked(this.inputLocked);
+    this.setNextEnabled(true);
   }
 
-  private guardTap(action: () => void): (event: EventTouch) => void {
-    return (event: EventTouch) => {
-      event.propagationStopped = true;
-      action();
-    };
-  }
-
-  private makeButton(
+  private makeVisual(
     name: string,
     parent: Node,
     x: number,
@@ -137,13 +289,98 @@ export class TouchControls extends Component {
     width: number,
     height: number,
     text: string,
-    color: Color,
-  ): Node {
-    const node = uiNode(name, parent, x, y, width, height);
+    variant: ButtonVariant,
+  ): ButtonVisual {
+    // 25% expansion gives a 90×90 minimum touch area for the 72px directions
+    // and 60px top buttons (48px visible -> 60px touch), without moving art.
+    const hitWidth = Math.max(44, width * 1.25);
+    const hitHeight = Math.max(44, height * 1.25);
+    const node = uiNode(name, parent, x, y, hitWidth, hitHeight);
     const graphics = node.addComponent(Graphics);
-    paintRoundRect(graphics, width, height, color, new Color(255, 255, 255, 45));
-    makeLabel(node, text, height > 60 ? 30 : 20);
-    return node;
+    const label = makeLabel(node, text, variant === 'utility' ? 19 : 32);
+    const visual: ButtonVisual = {
+      node,
+      transform: node.getComponent(UITransform)!,
+      graphics,
+      label,
+      width,
+      height,
+      variant,
+      state: 'normal',
+      pointerInside: false,
+      disabled: false,
+      name,
+    };
+    paintButton(visual);
+    return visual;
+  }
+
+  private isInside(visual: ButtonVisual, event: EventTouch): boolean {
+    // hitTest expects the touch's screen/window location and performs the
+    // Canvas/camera conversion internally. The UITransform is already expanded
+    // 25% beyond the visible artwork, including the slide-cancel region.
+    return visual.transform.hitTest(event.getLocation(), event.windowId);
+  }
+
+  private stop(event: EventTouch): void {
+    event.propagationStopped = true;
+  }
+
+  private makeTapButton(
+    name: string,
+    parent: Node,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    text: string,
+    variant: ButtonVariant,
+    action: () => void,
+    immediate = false,
+  ): TapButton {
+    const visual = this.makeVisual(name, parent, x, y, width, height, text, variant);
+    const button: TapButton = { visual, pointerId: null, action, cancelledPointerId: null };
+    visual.node.on(Node.EventType.TOUCH_START, (event: EventTouch) => {
+      this.stop(event);
+      if (visual.disabled || button.pointerId !== null) return;
+      button.pointerId = event.getID();
+      visual.state = 'pressed';
+      visual.pointerInside = true;
+      paintButton(visual);
+      // Jump fires on START so a simultaneous direction hold never waits for
+      // TOUCH_END. Utility buttons fire on END to allow sliding off/cancel.
+      if (immediate) {
+        this.actions.jump();
+      }
+    }, this);
+    visual.node.on(Node.EventType.TOUCH_MOVE, (event: EventTouch) => {
+      this.stop(event);
+      if (event.getID() !== button.pointerId) return;
+      visual.pointerInside = this.isInside(visual, event);
+      paintButton(visual);
+    }, this);
+    const finish = (event: EventTouch, cancelled: boolean): void => {
+      this.stop(event);
+      const id = event.getID();
+      if (cancelled) {
+        if (id === button.pointerId) button.cancelledPointerId = id;
+      } else if (id === button.cancelledPointerId) {
+        button.cancelledPointerId = null;
+        return;
+      }
+      if (button.pointerId === null || id !== button.pointerId) return;
+      const inside = !cancelled && this.isInside(visual, event);
+      button.pointerId = null;
+      visual.state = 'normal';
+      visual.pointerInside = false;
+      paintButton(visual);
+      if (inside && !visual.disabled && !cancelled && !immediate) button.action();
+      if (cancelled) button.cancelledPointerId = id;
+    };
+    visual.node.on(Node.EventType.TOUCH_END, (event: EventTouch) => finish(event, false), this);
+    visual.node.on(Node.EventType.TOUCH_CANCEL, (event: EventTouch) => finish(event, true), this);
+    this.taps.push(button);
+    return button;
   }
 
   private makeHoldButton(
@@ -155,26 +392,45 @@ export class TouchControls extends Component {
     text: string,
     direction: Direction,
   ): HoldButton {
-    const node = this.makeButton(name, parent, x, y, size, size, text, new Color(43, 57, 81, 225));
-    const button: HoldButton = { node, pointerId: null, direction };
-    node.on(Node.EventType.TOUCH_START, (event: EventTouch) => {
-      event.propagationStopped = true;
-      if (button.pointerId !== null) return;
+    const visual = this.makeVisual(name, parent, x, y, size, size, text, 'direction');
+    const button: HoldButton = { visual, pointerId: null, direction };
+    const key = direction < 0 ? 'left' : 'right';
+
+    visual.node.on(Node.EventType.TOUCH_START, (event: EventTouch) => {
+      this.stop(event);
+      if (visual.disabled || button.pointerId !== null) return;
       button.pointerId = event.getID();
-      this.directionKeys[direction < 0 ? 'left' : 'right'] = true;
+      visual.state = 'pressed';
+      visual.pointerInside = true;
+      paintButton(visual);
+      this.directionKeys[key] = true;
       this.emitDirection();
-      node.setScale(0.94, 0.94, 1);
     }, this);
-    const release = (event: EventTouch) => {
-      event.propagationStopped = true;
-      if (button.pointerId !== null && event.getID() !== button.pointerId) return;
+    visual.node.on(Node.EventType.TOUCH_MOVE, (event: EventTouch) => {
+      this.stop(event);
+      if (event.getID() !== button.pointerId) return;
+      const inside = this.isInside(visual, event);
+      if (inside !== visual.pointerInside) {
+        visual.pointerInside = inside;
+        this.directionKeys[key] = inside;
+        this.emitDirection();
+      }
+      paintButton(visual);
+    }, this);
+    const release = (event: EventTouch, cancelled: boolean): void => {
+      this.stop(event);
+      if (button.pointerId === null || event.getID() !== button.pointerId) return;
       button.pointerId = null;
-      this.directionKeys[direction < 0 ? 'left' : 'right'] = false;
+      visual.state = 'normal';
+      visual.pointerInside = false;
+      paintButton(visual);
+      this.directionKeys[key] = false;
       this.emitDirection();
-      node.setScale(1, 1, 1);
+      // Cancelled and outside release both clear the hold; no sticky movement.
+      void cancelled;
     };
-    node.on(Node.EventType.TOUCH_END, release, this);
-    node.on(Node.EventType.TOUCH_CANCEL, release, this);
+    visual.node.on(Node.EventType.TOUCH_END, (event: EventTouch) => release(event, false), this);
+    visual.node.on(Node.EventType.TOUCH_CANCEL, (event: EventTouch) => release(event, true), this);
     return button;
   }
 
@@ -184,25 +440,40 @@ export class TouchControls extends Component {
   }
 
   private emitDirection(): void {
-    const left = this.directionKeys.left || this.keyboard.left;
-    const right = this.directionKeys.right || this.keyboard.right;
+    const left = !this.inputLocked && (this.directionKeys.left || this.keyboard.left);
+    const right = !this.inputLocked && (this.directionKeys.right || this.keyboard.right);
     this.actions.setDirection(-1, left);
     this.actions.setDirection(1, right);
   }
 
-  clearInput(): void {
-    if (this.left) {
-      this.left.pointerId = null;
-      this.left.node.setScale(1, 1, 1);
+  private clearPointers(): void {
+    for (const button of [this.left, this.right]) {
+      if (!button) continue;
+      button.pointerId = null;
+      button.visual.state = 'normal';
+      button.visual.pointerInside = false;
+      paintButton(button.visual);
     }
-    if (this.right) {
-      this.right.pointerId = null;
-      this.right.node.setScale(1, 1, 1);
+    if (this.jump) {
+      this.jump.pointerId = null;
+      this.jump.visual.state = 'normal';
+      this.jump.visual.pointerInside = false;
+      paintButton(this.jump.visual);
+    }
+    for (const tap of this.taps) {
+      tap.pointerId = null;
+      tap.visual.state = 'normal';
+      tap.visual.pointerInside = false;
+      paintButton(tap.visual);
     }
     this.directionKeys.left = false;
     this.directionKeys.right = false;
     this.keyboard.left = false;
     this.keyboard.right = false;
+  }
+
+  clearInput(): void {
+    this.clearPointers();
     this.actions?.setDirection(-1, false);
     this.actions?.setDirection(1, false);
   }

@@ -153,6 +153,38 @@ export interface GameEvent {
 export interface InputState {
   left: boolean;
   right: boolean;
+  /** Internal fixed-step edge from DirectionInputBuffer; never held state. */
+  pressEdge?: Direction;
+}
+
+/**
+ * Preserves one press edge even when touch down/up arrive between render
+ * frames. Each fixed step consumes at most one queued edge, so a quick tap
+ * cannot turn into multiple walking steps.
+ */
+export class DirectionInputBuffer {
+  private held: InputState = { left: false, right: false };
+  private presses: Direction[] = [];
+
+  setDirection(direction: Direction, pressed: boolean): void {
+    const key = direction < 0 ? 'left' : 'right';
+    if (pressed && !this.held[key]) this.presses.push(direction);
+    this.held[key] = pressed;
+  }
+
+  forFixedStep(): InputState {
+    const pressEdge = this.presses.shift();
+    return {
+      left: this.held.left || pressEdge === -1,
+      right: this.held.right || pressEdge === 1,
+      pressEdge,
+    };
+  }
+
+  clear(): void {
+    this.held = { left: false, right: false };
+    this.presses = [];
+  }
 }
 
 export const GRID_WIDTH = 20;
@@ -168,7 +200,9 @@ export const FEEL = {
   releaseEndMs: 170,
   earlyReleaseRewindMs: 60,
   successfulPushReleaseMs: 70,
-  walkIntervalMs: 115,
+  walkIntervalMs: 150,
+  jumpBufferMs: 90,
+  coyoteTimeMs: 90,
   jumpDurationMs: 430,
   jumpCells: 1,
   normalJumpHeightCells: 1.35,

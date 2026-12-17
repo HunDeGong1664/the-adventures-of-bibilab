@@ -99,19 +99,30 @@ export function calculateControlLayout(safeInput: CenterRect, compact: boolean):
   // clamped safe rect from calculateHudLayout's helper when needed.
   const safe = safeInput;
   const size = compact ? 64 : 72;
-  const leftEdge = safe.x + 12;
-  const rightEdge = safe.x + safe.width - 12;
+  const leftEdge = safe.x + 8;
+  const rightEdge = safe.x + safe.width - 8;
+  // Visible controls are size×size (jump 1.18×); nodes/UITransforms add 25%
+  // for touch slop. Keep those expanded bounds inside the safe rectangle.
+  const directionHitHalf = size * 0.625;
+  const jumpHitHalf = size * 1.18 * 0.625;
+  const leftX = leftEdge + directionHitHalf;
+  const undoHalf = 104 * 1.25 / 2;
+  const utilityHalf = 88 * 1.25 / 2;
+  const undoX = leftEdge + undoHalf;
+  const restartX = undoX + undoHalf * 2 + 10;
+  const nextX = rightEdge - utilityHalf;
+  const previousX = nextX - utilityHalf * 2 - 10;
   return {
     size,
-    leftX: leftEdge + size / 2,
-    rightX: leftEdge + size * 1.5 + 12,
-    jumpX: rightEdge - size * 0.59,
-    bottomY: safe.y + 16 + size / 2,
-    topY: safe.y + safe.height - 39,
-    undoX: leftEdge + 46,
-    restartX: leftEdge + 148,
-    previousX: rightEdge - 114,
-    nextX: rightEdge - 26,
+    leftX,
+    rightX: leftX + size + 12,
+    jumpX: rightEdge - jumpHitHalf,
+    bottomY: safe.y + 12 + directionHitHalf,
+    topY: safe.y + safe.height - 40,
+    undoX,
+    restartX,
+    previousX,
+    nextX,
   };
 }
 
