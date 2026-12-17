@@ -493,6 +493,60 @@ test('LevelFlow L001→L002 auto and manual next invoke the real next-level call
   }
 });
 
+test('L001 exit victory drives nextLevel into an actual L002 rules load', () => {
+  const pathFile = JSON.parse(require('node:fs').readFileSync(
+    new URL('./formal-replay-paths.json', import.meta.url), 'utf8',
+  ));
+  const game = new GameRules();
+  game.load(formalLevels[0]);
+  const runAction = (action) => {
+    if (action.startsWith('jump')) {
+      game.jump();
+      let wasAirborne = false;
+      for (let i = 0; i < 60; i++) {
+        advance(game, FIXED_STEP_MS, { left: false, right: true });
+        const state = game.snapshot();
+        if (wasAirborne && !state.player.airborne) break;
+        wasAirborne ||= state.player.airborne;
+      }
+    } else {
+      for (let i = 0; i < 18; i++) {
+        const before = game.snapshot();
+        advance(game, FIXED_STEP_MS, { left: false, right: true });
+        const state = game.snapshot();
+        if (state.player.x !== before.player.x || state.won) break;
+      }
+    }
+    advance(game, 95, idle);
+  };
+  for (const action of pathFile.paths.L001) runAction(action);
+  const won = game.snapshot();
+  assert.equal(won.won, true);
+  assert.deepEqual([won.player.x, won.player.y], [formalLevels[0].exit.x, formalLevels[0].exit.y]);
+
+  const flow = new LevelFlow();
+  flow.enterLevel(0, formalLevels.length);
+  let loadedIndex = -1;
+  const loadNext = () => {
+    loadedIndex = 1;
+    game.load(formalLevels[1]);
+    flow.enterLevel(1, formalLevels.length);
+  };
+  flow.update(16, won.won, loadNext);
+  flow.update(LEVEL_WIN_TRANSITION_MS, won.won, loadNext);
+  assert.equal(loadedIndex, 1);
+  assert.equal(game.snapshot().levelId, 'L002');
+  assert.equal(game.snapshot().won, false);
+
+  const manualFlow = new LevelFlow();
+  manualFlow.enterLevel(0, formalLevels.length);
+  let manualCalls = 0;
+  manualFlow.requestManualNext(() => { manualCalls++; }, true);
+  assert.equal(manualCalls, 0, 'early next tap during win starts/keeps transition, not a skip');
+  manualFlow.update(LEVEL_WIN_TRANSITION_MS, true, () => { manualCalls++; });
+  assert.equal(manualCalls, 1);
+});
+
 test('LevelFlow final level completes without wrapping or calling next', () => {
   const flow = new LevelFlow();
   flow.enterLevel(19, 20);

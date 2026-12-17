@@ -344,6 +344,7 @@ export class TouchControls extends Component {
       this.stop(event);
       if (visual.disabled || button.pointerId !== null) return;
       button.pointerId = event.getID();
+      button.cancelledPointerId = null;
       visual.state = 'pressed';
       visual.pointerInside = true;
       paintButton(visual);

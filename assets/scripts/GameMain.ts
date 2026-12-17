@@ -364,7 +364,10 @@ export class GameMain extends Component {
 
   private requestManualNext(): void {
     if (this.loading) return;
-    this.flow.requestManualNext(() => this.loadLevel(this.levelIndex + 1));
+    this.flow.requestManualNext(
+      () => this.loadLevel(this.levelIndex + 1),
+      this.rules.snapshot().won,
+    );
   }
 
   private switchLevel(delta: number): void {

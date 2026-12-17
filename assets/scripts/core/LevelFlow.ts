@@ -50,7 +50,13 @@ export class LevelFlow {
     return this.levelCount > 0 && this.levelIndex < this.levelCount - 1;
   }
 
-  requestManualNext(nextLevel: () => void): boolean {
+  requestManualNext(nextLevel: () => void, won = false): boolean {
+    if (won && this.phase === 'playing') {
+      // A win always plays the short transition; tapping early must not skip
+      // it or create a second automatic load later.
+      this.update(0, true, nextLevel);
+      return false;
+    }
     if (!this.canManualNext) return false;
     this.phase = 'loading';
     nextLevel();
