@@ -19,6 +19,8 @@ const {
   gravityJumpFootY,
   gravityJumpHeightOffset,
   pushEffortPose,
+  pushFrictionDustVelocity,
+  PUSH_DUST_EMIT_MS,
   edgeFallFootY,
   edgeFallProgress,
   sweatPhase,
@@ -799,6 +801,149 @@ test('gravity jump curve launches fast, slows at the apex, falls faster and land
   }
   assert.equal(landed, true);
   assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 2]);
+});
+
+test('round 7 airborne same-row contact never pushes and right+jump keeps a readable arc', () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+
+  // A brief grounded contact is allowed to begin the 150ms wind-up...
+  hold(game, 1, FIXED_STEP_MS);
+  assert.equal(game.snapshot().pushes, 0);
+  assert.ok(game.snapshot().pushStrainMs > 0);
+
+  // ...but jumping toward/over the stone must immediately invalidate that
+  // contact session. Every airborne tick is checked, including rise and fall.
+  game.jump();
+  const heights = [];
+  let landed = false;
+  for (let i = 0; i < 60; i++) {
+    game.advance(FIXED_STEP_MS, { left: false, right: true });
+    game.drainEvents();
+    const state = game.snapshot();
+    assert.equal(state.pushStrainMs, 0, 'airborne contact cannot accumulate push strain');
+    assert.equal(state.pushes, 0, 'a jump-over must not commit a push');
+    assert.equal(stone(game, 'box').x, 3, 'the skipped stone stays in its cell');
+    if (state.player.airborne) {
+      heights.push(state.player.jumpHeight);
+    } else {
+      landed = true;
+      break;
+    }
+  }
+
+  assert.equal(landed, true);
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 2]);
+  assert.ok(heights.length >= 20, `expected a full multi-frame arc, got ${heights.length} frames`);
+  const apex = Math.max(...heights);
+  assert.ok(apex > 1.0, `ordinary jump arc should remain clearly visible, apex=${apex}`);
+  assert.ok(heights[2] > 0.15, 'the launch rises promptly instead of feeling like no jump');
+  assert.ok(heights[heights.length - 1] < apex * 0.35, 'the final airborne frames descend toward landing');
+});
+
+test('round 7 unsupported/edge contact cannot start a grounded stone push', () => {
+  const game = rules(0, (level) => {
+    level.source = 'mechanism-sample';
+    level.player = { x: 2, y: 5 };
+    level.stones = [{ id: 'edge-box', x: 3, y: 5, material: 'normal' }];
+    level.exit = { x: 18, y: 5 };
+    level.objective = { type: 'exit-only' };
+  });
+  // Isolate the unsupported pre-fall state from gravity in this rule harness.
+  game.updateGravity = () => {};
+
+  hold(game, 1, 260);
+  const state = game.snapshot();
+  assert.equal(state.pushStrainMs, 0);
+  assert.equal(state.pushes, 0);
+  assert.deepEqual([stone(game, 'edge-box').x, stone(game, 'edge-box').y], [3, 5]);
+});
+
+test('round 7 jumping cancels partial wind-up and landing restarts the full 150ms gate', () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+
+  hold(game, 1, 100);
+  assert.equal(game.snapshot().pushes, 0);
+  assert.ok(game.snapshot().pushStrainMs > 0 && game.snapshot().pushStrainMs < 150);
+
+  // Straight vertical jump resets the active contact session and lands on the
+  // same supported cell; no residual 100ms may be carried into the next push.
+  game.jump();
+  advance(game, 450, idle);
+  let state = game.snapshot();
+  assert.equal(state.player.airborne, false);
+  assert.deepEqual([state.player.x, state.player.y], [2, 1]);
+  assert.equal(state.pushStrainMs, 0);
+  assert.equal(state.pushes, 0);
+  assert.equal(stone(game, 'box').x, 3);
+
+  hold(game, 1, 140);
+  state = game.snapshot();
+  assert.equal(state.pushes, 0, 'post-landing contact must wait the full 150ms again');
+  assert.ok(state.pushStrainMs < 150);
+  assert.equal(stone(game, 'box').x, 3);
+
+  hold(game, 1, 20);
+  assert.equal(game.snapshot().pushes, 1);
+  assert.equal(stone(game, 'box').x, 4);
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 1]);
+});
+
+test('round 7 friction dust always travels opposite the push direction', () => {
+  assert.equal(PUSH_DUST_EMIT_MS, 64);
+  for (const random of [0, 0.25, 0.5, 0.75, 1]) {
+    const right = pushFrictionDustVelocity(1, random);
+    assert.ok(right.vxCellsPerSecond < 0, `right push dust must drift left: ${right.vxCellsPerSecond}`);
+    assert.ok(right.vyCellsPerSecond > 0);
+    const left = pushFrictionDustVelocity(-1, random);
+    assert.ok(left.vxCellsPerSecond > 0, `left push dust must drift right: ${left.vxCellsPerSecond}`);
+    assert.ok(left.vyCellsPerSecond > 0);
+  }
+  assert.equal(pushFrictionDustVelocity(1, 0).vxCellsPerSecond, -0.42);
+  assert.equal(pushFrictionDustVelocity(-1, 1).vxCellsPerSecond, 1.20);
+});
+
+test('round 7 build fingerprint, multi-touch jump and dust wiring remain in source', async () => {
+  const gameMainSource = await readFile(new URL('../assets/scripts/GameMain.ts', import.meta.url), 'utf8');
+  assert.match(gameMainSource, /8daeca3d615739ba1bf89ce5b3fb56dbbed0492c/);
+  assert.match(gameMainSource, /r7 · 8daeca3\+/);
+  assert.match(gameMainSource, /\[Bibilab\] build\/rules fingerprint/);
+  assert.match(gameMainSource, /pushActivateMs:\s*WEB_DEMO_RULES_PROFILE\.pushActivateMs/);
+
+  const touchSource = await readFile(new URL('../assets/scripts/input/TouchControls.ts', import.meta.url), 'utf8');
+  assert.match(touchSource, /activePointers:\s*Set<number>/);
+  assert.match(touchSource, /if \(immediate\) \{\s*this\.actions\.jump\(\);/);
+
+  const rendererSource = await readFile(new URL('../assets/scripts/render/GridRenderer.ts', import.meta.url), 'utf8');
+  assert.match(rendererSource, /private spawnPushFrictionDust/);
+  assert.match(rendererSource, /state\.pushStrainMs < PUSH_WINDUP_MS/);
+  assert.match(rendererSource, /pushFrictionDustVelocity\(direction, random\)/);
+});
+
+test('round 7 two simultaneous jump pointers preserve the held direction chord', () => {
+  const chord = new TouchChordState();
+  chord.pressDirectionPointer(11, 1);
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: true });
+
+  assert.equal(chord.pressJumpPointer(22), true);
+  assert.equal(chord.pressJumpPointer(33), true, 'a second physical jump finger gets its own pointer');
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: true });
+
+  chord.releasePointer(22);
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: true });
+  chord.releasePointer(33);
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: true }, 'all jump fingers up still leaves Right held');
+  chord.releasePointer(11);
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: false });
 });
 
 test('push effort pose loops brace/stride and release freezes both rule and glide motion', () => {

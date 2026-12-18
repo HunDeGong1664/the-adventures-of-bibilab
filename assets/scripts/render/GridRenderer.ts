@@ -14,6 +14,9 @@ import {
   playerRenderFootY,
   playerShadowFootY,
   pushEffortPose,
+  pushFrictionDustVelocity,
+  PUSH_DUST_EMIT_MS,
+  PUSH_WINDUP_MS,
   SWEAT_CYCLE_MS,
   sweatDropPose,
   sweatPhase,
@@ -151,6 +154,8 @@ export class GridRenderer {
   private playerGlideIsPush = false;
   /** Accumulates render time while push strain is active, driving sweat drops. */
   private sweatAnimMs = 0;
+  /** Emission accumulator for the looping stone-bottom friction dust. */
+  private pushDustEmitMs = 0;
   /** Continuous contact strain (ms) required before sweat starts showing. */
   private readonly sweatStartMs = 150;
 
@@ -392,6 +397,8 @@ export class GridRenderer {
     this.playerSquashMs = 0;
     this.playerWasAirborne = false;
     this.playerGlideIsPush = false;
+    this.pushDustEmitMs = 0;
+    this.sweatAnimMs = 0;
     this.playerGlideCellsPerSecond = this.glideCellsPerSecond;
     // Snap directly to the new spawn. A stale pre-transition state must never
     // glide this position from the previous level's exit into the new level.
@@ -733,6 +740,48 @@ export class GridRenderer {
         size: Math.max(1.4, s * (0.014 + this.randomUnit() * 0.016)),
         color: new Color(255, 227, 166, 220),
         kind: 'spark',
+      });
+    }
+  }
+
+  /**
+   * Looping friction dust at the stone's bottom contact edge. The velocity is
+   * always opposite the push direction; emission stops on the first frame the
+   * grounded push strain returns to zero, leaving only short-lived motes.
+   */
+  private spawnPushFrictionDust(state: WorldState, dtMs: number): void {
+    if (state.pushStrainMs < PUSH_WINDUP_MS) {
+      this.pushDustEmitMs = 0;
+      return;
+    }
+    const direction = state.player.facing < 0 ? -1 : 1;
+    const stone = state.stones.find((candidate) =>
+      candidate.x === state.player.x + direction && candidate.y === state.player.y);
+    if (!stone) {
+      this.pushDustEmitMs = 0;
+      return;
+    }
+
+    this.pushDustEmitMs += Math.min(Math.max(dtMs, 1), 50);
+    if (this.pushDustEmitMs < PUSH_DUST_EMIT_MS) return;
+    this.pushDustEmitMs %= PUSH_DUST_EMIT_MS;
+
+    const s = this.cellSize;
+    const stonePosition = this.stonePositions.get(stone.id) ?? this.cellCenter(stone.x, stone.y);
+    for (let i = 0; i < 2; i++) {
+      const random = this.randomUnit();
+      const velocity = pushFrictionDustVelocity(direction, random);
+      const life = 210 + this.randomUnit() * 190;
+      this.addEffect({
+        x: stonePosition.x - direction * s * (0.25 + this.randomUnit() * 0.09),
+        y: stonePosition.y - s * (0.39 + this.randomUnit() * 0.05),
+        vx: velocity.vxCellsPerSecond,
+        vy: velocity.vyCellsPerSecond,
+        life,
+        maxLife: life,
+        size: s * (0.030 + this.randomUnit() * 0.032),
+        color: new Color(214, 194, 157, 158),
+        kind: 'dust',
       });
     }
   }
@@ -1118,6 +1167,7 @@ export class GridRenderer {
     this.renderedHits = state.hits;
     this.renderedWon = state.won;
     this.drawExit(this.level.exit!, state.won, time);
+    this.spawnPushFrictionDust(state, dtMs);
     this.updateEffects(dtMs);
   }
 

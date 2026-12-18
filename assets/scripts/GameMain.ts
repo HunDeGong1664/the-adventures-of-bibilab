@@ -24,13 +24,21 @@ import { GameRules } from './core/GameRules';
 import { LevelFlow, LevelFlowView } from './core/LevelFlow';
 import { LevelValidationError, parseLevelFileJson } from './core/LevelLoader';
 import { validateManifest } from './core/LevelManifest';
-import { DirectionInputBuffer, FIXED_STEP_MS, LevelData, LevelManifest, WEB_DEMO_RULES_PROFILE, WorldState } from './core/LevelTypes';
+import { DirectionInputBuffer, FEEL, FIXED_STEP_MS, LevelData, LevelManifest, WEB_DEMO_RULES_PROFILE, WorldState } from './core/LevelTypes';
 import { TouchControls } from './input/TouchControls';
 import { applyPerformanceBudget, detectQuality, getSafeDesignRect, PlatformInfo } from './platform/PlatformConfig';
 import { GridRenderer } from './render/GridRenderer';
 import { DESIGN_HEIGHT, DESIGN_WIDTH, calculateHudLayout, clampSafeRect } from './ui/ViewportLayout';
 
 const { ccclass } = _decorator;
+
+/**
+ * Manual build fingerprint for play-test packages. Round 7 starts from the
+ * pushed snapshot 8daeca3; the '+' means this build also contains the current
+ * round-7 working-tree changes before the next snapshot/commit is generated.
+ */
+const BUILD_COMMIT = '8daeca3d615739ba1bf89ce5b3fb56dbbed0492c';
+const BUILD_LABEL = 'r7 · 8daeca3+';
 
 function makeLabel(parent: Node, name: string, x: number, y: number, width: number, fontSize: number): Label {
   const node = new Node(name);
@@ -51,9 +59,9 @@ function makeLabel(parent: Node, name: string, x: number, y: number, width: numb
 
 @ccclass('GameMain')
 export class GameMain extends Component {
-  // Live game uses the web-demo feel: constant-speed motion, immediate
-  // continuous pushing and strict Sokoban stone blocking. The deterministic
-  // par/solution audit tools still instantiate the frozen product profile.
+  // Live game uses the web-demo feel: 267ms walking, a 150ms grounded push
+  // wind-up, 801ms heavy push cadence and strict Sokoban stone blocking. The
+  // deterministic par/solution audit tools still use the product profile.
   private rules = new GameRules(WEB_DEMO_RULES_PROFILE);
   private controls!: TouchControls;
   private renderer!: GridRenderer;
@@ -61,6 +69,7 @@ export class GameMain extends Component {
   private titleLabel!: Label;
   private statusLabel!: Label;
   private hintLabel!: Label;
+  private buildLabel!: Label;
   private flowTitleLabel!: Label;
   private flowDetailLabel!: Label;
   private flowPanel!: Node;
@@ -109,8 +118,24 @@ export class GameMain extends Component {
     this.statusLabel.color = new Color(195, 215, 212, 255);
     this.hintLabel = makeLabel(this.node, 'hud-hint', 0, -286, 780, 16);
     this.hintLabel.color = new Color(195, 215, 212, 255);
+    this.buildLabel = makeLabel(this.node, 'hud-build', 470, 348, 228, 11);
+    this.buildLabel.color = new Color(154, 181, 178, 190);
+    this.buildLabel.string = BUILD_LABEL;
     this.statusLabel.string = '正在加载关卡数据…';
     this.hintLabel.string = '小石灵 v0.5';
+    console.log('[Bibilab] build/rules fingerprint', JSON.stringify({
+      buildCommit: BUILD_COMMIT,
+      buildLabel: BUILD_LABEL,
+      profileId: WEB_DEMO_RULES_PROFILE.id,
+      stepIntervalMs: WEB_DEMO_RULES_PROFILE.stepIntervalMs,
+      pushActivateMs: WEB_DEMO_RULES_PROFILE.pushActivateMs,
+      pushRepeatMs: WEB_DEMO_RULES_PROFILE.pushRepeatMs,
+      pushGlideCellsPerSecond: WEB_DEMO_RULES_PROFILE.pushGlideCellsPerSecond,
+      jumpBufferMs: FEEL.jumpBufferMs,
+      coyoteTimeMs: FEEL.coyoteTimeMs,
+      jumpDurationMs: FEEL.jumpDurationMs,
+      normalJumpHeightCells: FEEL.normalJumpHeightCells,
+    }));
     this.createLevelFlowOverlay();
 
     const controlsNode = new Node('controls');
@@ -253,6 +278,11 @@ export class GameMain extends Component {
       this.hintLabel.color = new Color(195, 215, 212, 255);
     }
     this.titleLabel.node.setPosition(hud.centerX, hud.titleY, 0);
+    this.buildLabel.node.setPosition(
+      safe.x + safe.width - 118,
+      safe.y + safe.height - 11,
+      0,
+    );
     this.hudChrome.node.active = !portrait && !this.errorText;
     if (this.errorText || this.portraitBlocked) {
       this.statusLabel.node.setPosition(hud.centerX, 40, 0);

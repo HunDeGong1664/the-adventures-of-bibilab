@@ -325,10 +325,14 @@ export class GameRules {
     }
 
     if (player.airborne) {
+      // Round 7: hands/contact while jumping or falling must never leave a
+      // live push session. Landing starts a brand-new grounded 150ms wind-up.
       this.state.pushStrainMs = 0;
+      if (this.push.stoneId !== null || this.push.heldMs !== 0 || this.push.lastStepMs !== 0) {
+        this.push = this.emptyPush();
+      }
       if (player.falling) this.updateEdgeFall(dt, dir);
       else this.updateJump(dt, dir);
-      this.updatePushFeedbackWithoutDirection(dt, dir);
     } else if (this.push.releasedSuccessMs > 0) {
       // Successful push release: no extra step is checkpointed during 70ms.
       this.push.lastStepMs = 0;
@@ -350,11 +354,6 @@ export class GameRules {
       stone.bounceSquashMs = Math.max(0, stone.bounceSquashMs - dt);
       stone.visualBounceMs = Math.max(0, stone.visualBounceMs - dt);
     }
-  }
-
-  private updatePushFeedbackWithoutDirection(dt: number, dir: Direction | 0): void {
-    if (dir === 0) this.releaseDirection(dt);
-    else this.push.heldMs = Math.max(0, this.push.heldMs - dt);
   }
 
   private updateDirectionalAction(
@@ -457,6 +456,15 @@ export class GameRules {
 
     if (this.push.releasedSuccessMs > 0) {
       this.push.releasedSuccessMs = Math.max(0, this.push.releasedSuccessMs - dt);
+      return;
+    }
+
+    // Push force can only be applied by a planted, supported character.
+    // This blocks coyote/edge pre-fall contact as well as any residual air
+    // state; true airborne/falling sessions are cleared in advance().
+    if (!this.supports(player.x, player.y - 1)) {
+      this.state.pushStrainMs = 0;
+      this.push = this.emptyPush();
       return;
     }
 

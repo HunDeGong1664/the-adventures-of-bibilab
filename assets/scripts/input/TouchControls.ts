@@ -69,7 +69,7 @@ interface HoldButton {
 
 interface TapButton {
   visual: ButtonVisual;
-  pointerId: number | null;
+  activePointers: Set<number>;
   action: () => void;
   cancelledPointerId: number | null;
 }
@@ -386,44 +386,50 @@ export class TouchControls extends Component {
     immediate = false,
   ): TapButton {
     const visual = this.makeVisual(name, parent, x, y, width, height, text, variant);
-    const button: TapButton = { visual, pointerId: null, action, cancelledPointerId: null };
+    const button: TapButton = { visual, activePointers: new Set<number>(), action, cancelledPointerId: null };
     visual.node.on(Node.EventType.TOUCH_START, (event: EventTouch) => {
       this.stop(event);
-      if (visual.disabled || button.pointerId !== null) return;
+      if (visual.disabled) return;
       const pointerId = event.getID()!;
+      if (button.activePointers.has(pointerId)) return;
       if (immediate && !this.chord.pressJumpPointer(pointerId)) return;
-      button.pointerId = pointerId;
+      button.activePointers.add(pointerId);
       button.cancelledPointerId = null;
       visual.state = 'pressed';
       visual.pointerInside = true;
       paintButton(visual);
-      // Jump fires on START so a simultaneous direction hold never waits for
-      // TOUCH_END. Utility buttons fire on END to allow sliding off/cancel.
+      // Jump fires on every new START so a second thumb/finger can buffer a
+      // jump even while another jump touch is still physically held. Utility
+      // buttons fire on END to allow sliding off/cancel.
       if (immediate) {
         this.actions.jump();
       }
     }, this);
     visual.node.on(Node.EventType.TOUCH_MOVE, (event: EventTouch) => {
       this.stop(event);
-      if (event.getID() !== button.pointerId) return;
+      const pointerId = event.getID();
+      if (pointerId === null || !button.activePointers.has(pointerId)) return;
       visual.pointerInside = this.isInside(visual, event);
       paintButton(visual);
     }, this);
     const finish = (event: EventTouch, cancelled: boolean): void => {
       this.stop(event);
       const id = event.getID();
+      if (id === null) return;
       if (cancelled) {
-        if (id === button.pointerId) button.cancelledPointerId = id;
+        if (button.activePointers.has(id)) button.cancelledPointerId = id;
       } else if (id === button.cancelledPointerId) {
         button.cancelledPointerId = null;
         return;
       }
-      if (button.pointerId === null || id !== button.pointerId) return;
+      if (!button.activePointers.has(id)) return;
       const inside = !cancelled && this.isInside(visual, event);
-      button.pointerId = null;
+      button.activePointers.delete(id);
       this.chord.releasePointer(id);
-      visual.state = 'normal';
-      visual.pointerInside = false;
+      if (button.activePointers.size === 0) {
+        visual.state = 'normal';
+        visual.pointerInside = false;
+      }
       paintButton(visual);
       if (inside && !visual.disabled && !cancelled && !immediate) button.action();
       if (cancelled) button.cancelledPointerId = id;
@@ -507,13 +513,13 @@ export class TouchControls extends Component {
       paintButton(button.visual);
     }
     if (this.jump) {
-      this.jump.pointerId = null;
+      this.jump.activePointers.clear();
       this.jump.visual.state = 'normal';
       this.jump.visual.pointerInside = false;
       paintButton(this.jump.visual);
     }
     for (const tap of this.taps) {
-      tap.pointerId = null;
+      tap.activePointers.clear();
       tap.visual.state = 'normal';
       tap.visual.pointerInside = false;
       paintButton(tap.visual);

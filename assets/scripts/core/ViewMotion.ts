@@ -255,12 +255,38 @@ export function pushEffortPose(elapsedMs: number): PushEffortPose {
     windup,
     phase,
     stride,
-    leftFootLiftCells: Math.max(0, stride) * 0.045,
-    rightFootLiftCells: Math.max(0, -stride) * 0.045,
-    leanCells: 0.035 + 0.075 * windup + 0.018 * press,
-    bodyBobCells: -0.018 * press,
-    frontReachCells: 0.36 + 0.055 * windup + 0.018 * press,
-    effort: windup,
+    leftFootLiftCells: Math.max(0, stride) * 0.072,
+    rightFootLiftCells: Math.max(0, -stride) * 0.072,
+    leanCells: 0.045 + 0.105 * windup + 0.032 * press,
+    bodyBobCells: -0.034 * press,
+    frontReachCells: 0.38 + 0.082 * windup + 0.030 * press,
+    effort: Math.max(windup, 0.55 + 0.45 * press),
+  };
+}
+
+/** Dust emission interval for the stone-bottom friction loop. */
+export const PUSH_DUST_EMIT_MS = 64;
+
+export interface PushFrictionDustVelocity {
+  /** Grid cells / second; always points opposite the push direction. */
+  vxCellsPerSecond: number;
+  vyCellsPerSecond: number;
+}
+
+/**
+ * Deterministic direction contract for stone friction dust. `randomUnit`
+ * adds spread while preserving the sign: pushing right kicks dust left,
+ * pushing left kicks dust right.
+ */
+export function pushFrictionDustVelocity(
+  pushDirection: number,
+  randomUnit: number,
+): PushFrictionDustVelocity {
+  const direction = pushDirection < 0 ? -1 : 1;
+  const random = Math.min(1, Math.max(0, Number.isFinite(randomUnit) ? randomUnit : 0));
+  return {
+    vxCellsPerSecond: -direction * (0.42 + random * 0.78),
+    vyCellsPerSecond: 0.10 + random * 0.34,
   };
 }
 
