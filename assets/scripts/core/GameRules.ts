@@ -13,6 +13,7 @@ import {
   nextMaterial,
   tileIndex,
 } from './LevelTypes';
+import { edgeFallFootY } from './ViewMotion';
 
 interface PushSession {
   direction: Direction;
@@ -102,6 +103,9 @@ export class GameRules {
         landingX: level.player!.x,
         landingY: level.player!.y,
         travelCells: 0,
+        falling: false,
+        fallElapsedMs: 0,
+        fallDurationMs: FEEL.edgeFallMs,
       },
       stones: level.stones.map((stone) => ({
         id: stone.id,
@@ -119,6 +123,7 @@ export class GameRules {
       moves: 0,
       pushes: 0,
       hits: 0,
+      pushStrainMs: 0,
       lastEventId: 0,
     };
     if (this.state.tiles.length === 0) {
@@ -250,6 +255,11 @@ export class GameRules {
   }
 
   private canStartJump(player: PlayerState): boolean {
+    if (player.falling) {
+      // An explicit web edge-drop may be converted into a jump (coyote-style)
+      // so a buffered press at a stone edge is not eaten by the short fall.
+      return true;
+    }
     if (!player.airborne) {
       // Product well exits intentionally jump from an air cell. Do not turn
       // that documented action into a grounded-only/coyote restriction.
@@ -315,7 +325,9 @@ export class GameRules {
     }
 
     if (player.airborne) {
-      this.updateJump(dt, dir);
+      this.state.pushStrainMs = 0;
+      if (player.falling) this.updateEdgeFall(dt, dir);
+      else this.updateJump(dt, dir);
       this.updatePushFeedbackWithoutDirection(dt, dir);
     } else if (this.push.releasedSuccessMs > 0) {
       // Successful push release: no extra step is checkpointed during 70ms.
@@ -371,6 +383,8 @@ export class GameRules {
     }
 
     if (!stone) {
+      // Walking or stepping off a ledge means stone-contact strain is over.
+      this.state.pushStrainMs = 0;
       const sameWalk = !freshDirection && this.push.direction === dir && this.push.stoneId === null;
       if (!sameWalk) {
         this.push = this.emptyPush();
@@ -393,13 +407,22 @@ export class GameRules {
         }
       } else if (this.canOccupy(targetX, player.y - 1) && this.supports(targetX, player.y - 2)
         && readyToStep) {
-        // Step down from a ledge; gravity then settles the player.
-        this.beginCheckpoint();
-        this.movePlayer(targetX, player.y - 1);
-        this.push.lastStepMs = 0;
-        this.state.moves++;
-        this.emit('step', player.x, player.y);
-        this.commitCheckpoint();
+        if (this.profile.id === 'web-demo' && this.canOccupy(targetX, player.y)) {
+          // Play-test round 4: leaving a stone/ledge edge must not teleport
+          // the sprite straight onto the lower cell. Commit the horizontal
+          // step into the edge air cell, then play an explicit falling state
+          // (see updateEdgeFall) before committing the lower Y.
+          this.beginEdgeFall(targetX);
+        } else {
+          // Product audit profile keeps the frozen instant step-down op so
+          // formal/par replays and their timing stay byte-identical.
+          this.beginCheckpoint();
+          this.movePlayer(targetX, player.y - 1);
+          this.push.lastStepMs = 0;
+          this.state.moves++;
+          this.emit('step', player.x, player.y);
+          this.commitCheckpoint();
+        }
       } else {
         if (readyToStep) this.push.lastStepMs = 0;
         this.emitBlockedThrottled(targetX, player.y);
@@ -434,6 +457,9 @@ export class GameRules {
       this.push.releasedSuccessMs = Math.max(0, this.push.releasedSuccessMs - dt);
       return;
     }
+
+    // Continuous stone contact = visible exertion (drives the sweat feedback).
+    this.state.pushStrainMs += dt;
 
     if (this.profile.id === 'web-demo') {
       this.updateContinuousPush(dt, stone, dir);
@@ -573,11 +599,17 @@ export class GameRules {
 
   private startJump(boosted: boolean, dir: Direction | 0): void {
     const player = this.state.player;
+    // Converting an in-progress edge drop into a jump: preserve the exact
+    // fractional foot Y already on screen so the arc does not pop back up to
+    // the ledge cell. The value is render-only; logical Y stays grid-bound.
+    const cancelFallBaseline = player.falling ? edgeFallFootY(player) : null;
     this.beginCheckpoint();
     player.airborne = true;
+    player.falling = false;
+    player.fallElapsedMs = 0;
     player.jumpElapsedMs = 0;
     player.jumpStartX = player.x;
-    player.jumpStartY = player.y;
+    player.jumpStartY = cancelFallBaseline ?? player.y;
     player.jumpDurationMs = boosted ? FEEL.bounceJumpDurationMs : FEEL.jumpDurationMs;
     player.jumpHeight = 0;
     if (dir !== 0) player.facing = dir;
@@ -649,6 +681,45 @@ export class GameRules {
     return stone;
   }
 
+  /**
+   * Web-demo explicit edge drop. The horizontal step is committed into the
+   * air cell at the ledge height and the move is counted immediately (one
+   * direction press = one step), but the lower Y is only committed after
+   * FEEL.edgeFallMs of falling state, giving the renderer a real transition.
+   */
+  private beginEdgeFall(targetX: number): void {
+    const player = this.state.player;
+    const lowerY = player.y - 1;
+    this.beginCheckpoint();
+    this.movePlayer(targetX, player.y);
+    player.airborne = true;
+    player.falling = true;
+    player.fallElapsedMs = 0;
+    player.fallDurationMs = FEEL.edgeFallMs;
+    this.push.lastStepMs = 0;
+    this.state.moves++;
+    this.emit('step', player.x, player.y);
+    this.emit('fall', targetX, lowerY, { text: 'edge-drop' });
+    this.commitCheckpoint();
+  }
+
+  private updateEdgeFall(dt: number, dir: Direction | 0): void {
+    const player = this.state.player;
+    player.fallElapsedMs += dt;
+    if (player.fallElapsedMs < player.fallDurationMs) return;
+    // Commit the one-cell drop and settle exactly like a jump landing.
+    player.y -= 1;
+    player.falling = false;
+    player.fallElapsedMs = 0;
+    player.airborne = false;
+    this.emit('land', player.x, player.y, { text: 'edge-land' });
+    this.resolveSupportAfterMovement();
+    this.commitCheckpoint();
+    // Walking into a direction at the landing tick keeps facing responsive;
+    // no extra step is auto-committed until the next cadence/edge.
+    if (dir !== 0) player.facing = dir;
+  }
+
   private updateJump(dt: number, dir: Direction | 0): void {
     const player = this.state.player as PlayerState & { landingX?: number; landingY?: number };
     player.jumpElapsedMs += dt;
@@ -681,6 +752,7 @@ export class GameRules {
   }
 
   private releaseDirection(dt: number): void {
+    this.state.pushStrainMs = 0;
     if (this.push.releasedSuccessMs > 0) return;
     if (!this.push.rewinding && this.push.heldMs > 0) {
       this.push.rewinding = true;

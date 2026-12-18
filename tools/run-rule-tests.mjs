@@ -9,7 +9,17 @@ const { normalizeLevel, normalizeLevelFile } = require('../.tmp/rules/core/Level
 const { GameRules } = require('../.tmp/rules/core/GameRules.js');
 const { FIXED_STEP_MS, DirectionInputBuffer, FEEL, WEB_DEMO_RULES_PROFILE } = require('../.tmp/rules/core/LevelTypes.js');
 const { LevelFlow, LEVEL_WIN_TRANSITION_MS } = require('../.tmp/rules/core/LevelFlow.js');
-const { playerGroundBaselineY, advanceGlideScalar } = require('../.tmp/rules/core/ViewMotion.js');
+const {
+  playerGroundBaselineY,
+  playerRenderFootY,
+  playerShadowFootY,
+  advanceGlideScalar,
+  edgeFallFootY,
+  edgeFallProgress,
+  sweatPhase,
+  sweatDropPose,
+  SWEAT_CYCLE_MS,
+} = require('../.tmp/rules/core/ViewMotion.js');
 const { calculateBoardLayout, calculateControlLayout, THUMB_TOUCH_SCALE, DESIGN_WIDTH, DESIGN_HEIGHT } = require('../.tmp/rules/ui/ViewportLayout.js');
 
 const source = await readFile(new URL('./test-data/samples.json', import.meta.url), 'utf8');
@@ -264,11 +274,12 @@ test('pushing a stone into another stone stacks it one cell higher', () => {
   assert.deepEqual([stone(game, 'step').x, stone(game, 'step').y], [6, 1]);
 });
 
-test('web-demo push starts immediately for fresh contact and repeats at half walk speed', () => {
+test('web-demo push starts immediately for fresh contact and repeats at one-third walk speed', () => {
   assert.equal(WEB_DEMO_RULES_PROFILE.stepIntervalMs, 267);
-  assert.equal(WEB_DEMO_RULES_PROFILE.pushRepeatMs, 534);
+  assert.equal(WEB_DEMO_RULES_PROFILE.pushRepeatMs, 801);
+  assert.equal(WEB_DEMO_RULES_PROFILE.pushRepeatMs, WEB_DEMO_RULES_PROFILE.stepIntervalMs * 3);
   assert.equal(WEB_DEMO_RULES_PROFILE.glideCellsPerSecond, 1000 / 267);
-  assert.equal(WEB_DEMO_RULES_PROFILE.pushGlideCellsPerSecond, 1000 / 534);
+  assert.equal(WEB_DEMO_RULES_PROFILE.pushGlideCellsPerSecond, 1000 / 801);
   // Flat corridor (x=3..5 over continuous ground at y=0): unlike sample 1's
   // pit-side base stone, this box stays pushable horizontally cell by cell.
   const game = webRules(0, (level) => {
@@ -278,18 +289,18 @@ test('web-demo push starts immediately for fresh contact and repeats at half wal
     level.objective = { type: 'exit-only' };
   });
   // A fresh press that starts adjacent pushes on the first fixed tick. The
-  // renderer then glides both player and stone over the slower 534ms cadence.
+  // renderer then glides both player and stone over the slower 801ms cadence.
   hold(game, 1, FIXED_STEP_MS);
   assert.equal(stone(game, 'box').x, 4);
   assert.equal(game.snapshot().player.x, 3);
   assert.equal(game.snapshot().pushes, 1);
-  // Faster than the 534ms push cadence must not produce a second lunging step.
+  // Faster than the 801ms push cadence must not produce a second lunging step.
   hold(game, 1, 420);
   assert.equal(stone(game, 'box').x, 4);
   assert.equal(game.snapshot().pushes, 1);
-  // Crossing the half-speed cadence commits the next heavy push (420 + 130ms
-  // of 60Hz slices lands just past the 534ms threshold).
-  hold(game, 1, 130);
+  // 420ms is still well short of 801ms; another 400ms of 60Hz slices crosses
+  // the one-third-speed threshold and commits the next heavy push.
+  hold(game, 1, 400);
   assert.equal(stone(game, 'box').x, 5);
   assert.equal(game.snapshot().player.x, 4);
   assert.equal(game.snapshot().pushes, 2);
@@ -456,6 +467,226 @@ test('stone-top render baseline commits immediately and never drifts under inter
   });
   assert.ok(lastTick > 1.95 && lastTick < 2, `pre-landing baseline should be near the top, got ${lastTick}`);
   assert.equal(playerGroundBaselineY({ ...flight, airborne: false, y: 2 }), 2);
+});
+
+function stoneTopEdgeFixture(level) {
+  level.player = { x: 3, y: 2 };
+  level.stones = [{ id: 'box', x: 3, y: 1, material: 'normal' }];
+  level.exit = { x: 18, y: 1 };
+  level.objective = { type: 'exit-only' };
+}
+
+test('web-demo walking off a stone edge plays an explicit multi-tick fall before landing', () => {
+  // Round-4 feedback #1: a direction press at the stone edge used to commit
+  // the lower cell on the SAME tick (instant step-down), so the sprite snapped
+  // from the stone top straight onto the ground with no falling transition.
+  const game = webRules(0, stoneTopEdgeFixture);
+  for (let i = 0; i < 3; i++) advance(game, FIXED_STEP_MS, idle);
+
+  // Fresh right press: horizontal step commits into the edge air cell, but Y
+  // must stay at the stone-top cell while the fall state plays.
+  game.advance(FIXED_STEP_MS, { left: false, right: true });
+  const firstEvents = game.drainEvents();
+  assert.ok(firstEvents.some((e) => e.type === 'step'), 'horizontal edge step is recorded');
+  assert.ok(
+    firstEvents.some((e) => e.type === 'fall' && e.text === 'edge-drop'),
+    'an explicit edge-drop fall event is emitted',
+  );
+  let player = game.snapshot().player;
+  assert.deepEqual([player.x, player.y], [4, 2], 'horizontal cell commits, lower Y is NOT teleported');
+  assert.equal(player.airborne, true);
+  assert.equal(player.falling, true);
+  assert.equal(player.fallDurationMs, FEEL.edgeFallMs);
+  assert.equal(player.fallElapsedMs, 0, 'the opening tick only starts the fall');
+  assert.equal(game.snapshot().pushStrainMs, 0, 'leaving contact clears push strain');
+
+  // On the opening tick the foot is still exactly at the ledge; the shadow
+  // already projects onto the lower destination cell.
+  assert.equal(edgeFallFootY(player), 2);
+  assert.equal(playerRenderFootY(player), 2);
+  assert.equal(playerShadowFootY(player), 1);
+
+  // One more tick advances the fall: rendered foot is strictly between the
+  // ledge and the lower cell on the ease-in curve.
+  advance(game, FIXED_STEP_MS, idle);
+  player = game.snapshot().player;
+  assert.equal(player.falling, true);
+  assert.ok(player.fallElapsedMs > 0 && player.fallElapsedMs < FEEL.edgeFallMs);
+  const firstFootY = edgeFallFootY(player);
+  assert.ok(firstFootY < 2 && firstFootY > 1.9, `early fall frame barely drops, got ${firstFootY}`);
+  assert.equal(playerRenderFootY(player), firstFootY);
+  assert.equal(playerShadowFootY(player), 1);
+
+  let sawMidFall = false;
+  let landed = false;
+  for (let i = 0; i < 30; i++) {
+    advance(game, FIXED_STEP_MS, idle);
+    player = game.snapshot().player;
+    if (player.falling && player.fallElapsedMs > 33 && player.fallElapsedMs < FEEL.edgeFallMs) {
+      sawMidFall = true;
+    }
+    if (!player.airborne) {
+      landed = true;
+      break;
+    }
+  }
+  assert.equal(sawMidFall, true, 'the fall spans multiple renderable ticks (visible transition)');
+  assert.equal(landed, true, 'the edge drop lands');
+  assert.deepEqual([player.x, player.y], [4, 1], 'lands on the supported ground cell');
+  assert.equal(player.falling, false);
+  assert.equal(player.airborne, false);
+  assert.equal(playerRenderFootY(player), 1, 'rendered foot matches the landed cell exactly');
+
+  // Once settled, long idle ticks must not drift or re-trigger a fall.
+  for (let i = 0; i < 120; i++) advance(game, FIXED_STEP_MS, idle);
+  player = game.snapshot().player;
+  assert.deepEqual([player.x, player.y], [4, 1]);
+  assert.equal(player.airborne, false);
+  assert.equal(player.falling, false);
+});
+
+test('product audit profile keeps the frozen instant step-down at a stone edge', () => {
+  // The explicit fall is a web-demo feel layer only. Product/formal/par
+  // replays depend on the original one-tick step_down op and event stream.
+  const game = rules(0, stoneTopEdgeFixture);
+  for (let i = 0; i < 3; i++) advance(game, FIXED_STEP_MS, idle);
+  game.advance(FIXED_STEP_MS, { left: false, right: true });
+  const events = game.drainEvents();
+  const player = game.snapshot().player;
+  assert.deepEqual([player.x, player.y], [4, 1], 'product profile still commits the lower cell immediately');
+  assert.equal(player.airborne, false);
+  assert.equal(player.falling, false);
+  assert.ok(events.some((e) => e.type === 'step'));
+  assert.ok(!events.some((e) => e.type === 'fall'), 'no edge-drop event in the audit profile');
+});
+
+test('jump from a stone top takes off from the stone Y and renders one unified arc', () => {
+  // Round-4 feedback #2: takeoff baseline must be the actual stone-top cell
+  // (jumpStartY = 2, never ground Y = 1), and the renderer must place the node
+  // at baseline+arc exactly once (no stone-height/arc double stacking).
+  const game = webRules(0, stoneTopEdgeFixture);
+  for (let i = 0; i < 3; i++) advance(game, FIXED_STEP_MS, idle);
+
+  game.jump();
+  game.advance(FIXED_STEP_MS, idle);
+  game.drainEvents();
+  let player = game.snapshot().player;
+  assert.equal(player.airborne, true);
+  assert.equal(player.falling, false);
+  assert.equal(player.jumpStartY, 2, 'takeoff height is the stone top under the feet');
+  assert.ok(player.jumpHeight > 0);
+  const firstFoot = playerRenderFootY(player);
+  assert.ok(firstFoot >= 2 - 1e-9 && firstFoot < 2.4, `first airborne frame starts at the stone top, got ${firstFoot}`);
+  assert.ok(Math.abs(firstFoot - (playerGroundBaselineY(player) + player.jumpHeight)) < 1e-9);
+  assert.equal(playerShadowFootY(player), 2, 'shadow stays projected on the stone top');
+
+  let minFoot = firstFoot;
+  let maxFoot = firstFoot;
+  let landed = false;
+  for (let i = 0; i < 60; i++) {
+    advance(game, FIXED_STEP_MS, idle);
+    player = game.snapshot().player;
+    if (!player.airborne) {
+      landed = true;
+      break;
+    }
+    const foot = playerRenderFootY(player);
+    minFoot = Math.min(minFoot, foot);
+    maxFoot = Math.max(maxFoot, foot);
+  }
+  assert.equal(landed, true);
+  assert.ok(minFoot >= 2 - 1e-9, `arc never dips to the ground baseline (1), min=${minFoot}`);
+  assert.ok(maxFoot > 3.2 && maxFoot <= 3.42, `apex is stone Y + 1.35 cells, got ${maxFoot}`);
+  assert.equal(playerRenderFootY(player), 2, 'lands exactly back on the stone top');
+  assert.equal(player.airborne, false);
+});
+
+test('edge fall can be converted into a jump without a vertical pop', () => {
+  const game = webRules(0, stoneTopEdgeFixture);
+  for (let i = 0; i < 3; i++) advance(game, FIXED_STEP_MS, idle);
+  game.advance(FIXED_STEP_MS, { left: false, right: true });
+  game.drainEvents();
+  // Let the drop run two ticks, then press jump while still falling.
+  advance(game, FIXED_STEP_MS, { left: false, right: true });
+  advance(game, FIXED_STEP_MS, { left: false, right: true });
+  let player = game.snapshot().player;
+  assert.equal(player.falling, true);
+  const fallingFoot = edgeFallFootY(player);
+  assert.ok(fallingFoot < 2 && fallingFoot > 1.9);
+
+  game.jump();
+  game.advance(FIXED_STEP_MS, idle);
+  game.drainEvents();
+  player = game.snapshot().player;
+  assert.equal(player.falling, false);
+  assert.equal(player.airborne, true, 'the edge drop converts into a jump');
+  assert.ok(
+    player.jumpStartY <= 2 && player.jumpStartY >= 1,
+    `jump preserves the fractional on-screen foot Y, got ${player.jumpStartY}`,
+  );
+  assert.ok(Math.abs(player.jumpStartY - fallingFoot) < FIXED_STEP_MS / FEEL.edgeFallMs + 1e-9);
+
+  // Let the converted jump resolve; the player ends grounded on supported floor.
+  for (let i = 0; i < 90; i++) {
+    advance(game, FIXED_STEP_MS, idle);
+    if (!game.snapshot().player.airborne) break;
+  }
+  player = game.snapshot().player;
+  assert.equal(player.airborne, false);
+  assert.equal(player.y, 1);
+  assert.deepEqual([player.x, player.y], [4, 1]);
+});
+
+test('push strain accumulates during stone contact and clears on release; sweat/edge motion curves are pure', () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  assert.equal(game.snapshot().pushStrainMs, 0);
+  hold(game, 1, FIXED_STEP_MS);
+  assert.equal(stone(game, 'box').x, 4, 'first contact push still fires immediately');
+  assert.ok(game.snapshot().pushStrainMs > 0, 'strain starts on the pushing tick');
+  hold(game, 1, 200);
+  assert.ok(game.snapshot().pushStrainMs >= 200, 'strain accumulates across the slow push hold');
+  // Release clears the exertion signal so sweat stops.
+  advance(game, FIXED_STEP_MS, idle);
+  assert.equal(game.snapshot().pushStrainMs, 0);
+
+  // Sweat phase loops and wraps deterministically.
+  assert.equal(sweatPhase(0), 0);
+  assert.ok(Math.abs(sweatPhase(SWEAT_CYCLE_MS) - 0) < 1e-9);
+  assert.ok(Math.abs(sweatPhase(SWEAT_CYCLE_MS + 180) - 0.25) < 1e-9);
+  const dropStart = sweatDropPose(0);
+  assert.ok(dropStart.dx < 0, 'drops spawn behind the head (negative X)');
+  assert.ok(dropStart.dy > 0.55);
+  assert.ok(dropStart.alpha > 200);
+  assert.equal(sweatDropPose(1).alpha, 0, 'drop fades out by end of cycle');
+  assert.notDeepEqual(
+    sweatDropPose(sweatPhase(300, 0)),
+    sweatDropPose(sweatPhase(300, SWEAT_CYCLE_MS / 2)),
+    'two staggered drops occupy different phases',
+  );
+
+  // Edge-fall pure curve: quadratic ease-in from the ledge to one cell below.
+  assert.equal(edgeFallProgress({ falling: false }), 0);
+  assert.equal(edgeFallFootY({ y: 2, falling: false }), 2);
+  const midFall = { y: 2, falling: true, fallElapsedMs: 80, fallDurationMs: 160 };
+  assert.ok(Math.abs(edgeFallProgress(midFall) - 0.5) < 1e-9);
+  assert.ok(Math.abs(edgeFallFootY(midFall) - 1.75) < 1e-9);
+  const endFall = { ...midFall, fallElapsedMs: 160 };
+  assert.equal(edgeFallProgress(endFall), 1);
+  assert.equal(edgeFallFootY(endFall), 1);
+
+  // Unified render foot: grounded exact; airborne = chord baseline + arc once.
+  assert.equal(playerRenderFootY({ y: 2, airborne: false }), 2);
+  const jumpPose = {
+    y: 2, airborne: true, jumpElapsedMs: 215, jumpDurationMs: 430,
+    jumpStartY: 2, landingY: 2, jumpHeight: 1.35,
+  };
+  assert.ok(Math.abs(playerRenderFootY(jumpPose) - 3.35) < 1e-9);
+  assert.equal(playerShadowFootY(jumpPose), 2);
 });
 
 test('web-demo ice stone still slides to the end blocker after one push', () => {

@@ -8,7 +8,14 @@ import {
   Vec3,
 } from 'cc';
 import { Cell, FEEL, LevelData, WorldState } from '../core/LevelTypes';
-import { advanceGlideScalar, playerGroundBaselineY } from '../core/ViewMotion';
+import {
+  advanceGlideScalar,
+  playerRenderFootY,
+  playerShadowFootY,
+  SWEAT_CYCLE_MS,
+  sweatDropPose,
+  sweatPhase,
+} from '../core/ViewMotion';
 import { calculateBoardLayout, CenterRect } from '../ui/ViewportLayout';
 
 interface StoneVisual {
@@ -125,8 +132,8 @@ export class GridRenderer {
    * covered in one walk cadence instead of lunging and waiting.
    */
   private glideCellsPerSecond = 1000 / 267;
-  /** Pushed stones/players use the slower 534ms push cadence to convey weight. */
-  private pushGlideCellsPerSecond = 1000 / 534;
+  /** Pushed stones/players use the slower 801ms (one-third walk speed) push cadence. */
+  private pushGlideCellsPerSecond = 1000 / 801;
   private playerGlideCellsPerSecond = this.glideCellsPerSecond;
   /** Ice resolves a full slide in one logic tick; its visual catches up fast. */
   private iceGlideCellsPerSecond = 1000 / FEEL.iceSlideIntervalMs;
@@ -139,6 +146,10 @@ export class GridRenderer {
   private playerSquashMs = 0;
   private playerWasAirborne = false;
   private pushPoseMs = 0;
+  /** Accumulates render time while push strain is active, driving sweat drops. */
+  private sweatAnimMs = 0;
+  /** Continuous contact strain (ms) required before sweat starts showing. */
+  private readonly sweatStartMs = 150;
 
   setGlideSpeed(cellsPerSecond: number): void {
     if (Number.isFinite(cellsPerSecond) && cellsPerSecond > 0) {
@@ -516,7 +527,7 @@ export class GridRenderer {
     }
   }
 
-  private drawPlayer(charge: number, boost = false, pushing = false): void {
+  private drawPlayer(charge: number, boost = false, pushing = false, sweatMs = 0): void {
     const g = this.playerBody;
     const s = this.cellSize;
     const pose = pushing ? Math.min(1, this.pushPoseMs / 260) : 0;
@@ -600,6 +611,29 @@ export class GridRenderer {
     );
     g.fill();
     g.lineCap = Graphics.LineCap.BUTT;
+
+    // Straining sweat: two staggered drops well up behind the head (negative X
+    // is the back because the whole visual is flipped by facing scale).
+    if (sweatMs > 0) {
+      const drops = [
+        sweatDropPose(sweatPhase(sweatMs, 0)),
+        sweatDropPose(sweatPhase(sweatMs, SWEAT_CYCLE_MS / 2)),
+      ];
+      for (const drop of drops) {
+        if (drop.alpha <= 2) continue;
+        g.fillColor = new Color(126, 205, 255, drop.alpha);
+        g.ellipse(
+          drop.dx * s,
+          drop.dy * s,
+          drop.radius * s * 0.78,
+          drop.radius * s * 1.22,
+        );
+        g.fill();
+        g.fillColor = new Color(226, 246, 255, Math.round(drop.alpha * 0.85));
+        g.circle(drop.dx * s - drop.radius * s * 0.18, drop.dy * s + drop.radius * s * 0.34, drop.radius * s * 0.22);
+        g.fill();
+      }
+    }
 
     this.chargeRing.clear();
     if (charge > 0.005) {
@@ -800,7 +834,7 @@ export class GridRenderer {
         visual.node.setPosition(target);
       } else {
         // Horizontal committed pushes use the slower push glide so the stone
-        // and player stay visually attached for the full 534ms push cadence.
+        // and player stay visually attached for the full 801ms push cadence.
         // Vertical settling and ice slides retain their own faster motion.
         const horizontalPush = Math.abs(target.x - previous.x) > 0.001;
         const stoneSpeed = stone.material === 'ice'
@@ -915,17 +949,20 @@ export class GridRenderer {
     } else if (state.moves !== this.renderedMoves) {
       this.playerGlideCellsPerSecond = this.glideCellsPerSecond;
     }
-    // Horizontal motion glides between discrete logical cells; the vertical
-    // baseline tracks jump progress / the committed cell immediately. Smoothing
-    // Y here previously made a landed cat slide up stone tops and exit daises
-    // as if climbing an invisible slow slope. jumpHeight stays a parabola added
-    // on top, so while airborne the baseline already arrives at landing height.
+    // Horizontal motion glides between discrete logical cells. The vertical
+    // foot Y is derived as ONE unified curve by ViewMotion: committed cell on
+    // the ground, the jump chord + parabola while jumping, or the ease-in
+    // edge-drop while falling. The node must receive that full foot Y directly
+    // and must not add jumpHeight again (the old chord + parabola + stale
+    // baseline stack made stone-top jumps look like ground-then-stone-height).
     const targetFootX = this.cellFoot(player.x, player.y).x;
-    const baselineFootY = playerGroundBaselineY(player) * this.cellSize;
+    const footYCells = playerRenderFootY(player);
+    const shadowYCells = playerShadowFootY(player);
+    const footY = footYCells * this.cellSize;
     const visualMoving = this.playerSnapped
       && Math.abs(targetFootX - this.displayedPlayer.x) > 0.001;
     if (!this.playerSnapped) {
-      this.displayedPlayer.set(targetFootX, baselineFootY, 0);
+      this.displayedPlayer.set(targetFootX, footY, 0);
       this.playerSnapped = true;
     } else {
       this.displayedPlayer.x = advanceGlideScalar(
@@ -934,7 +971,7 @@ export class GridRenderer {
         dtMs,
         this.playerGlideCellsPerSecond * this.cellSize,
       );
-      this.displayedPlayer.y = baselineFootY;
+      this.displayedPlayer.y = footY;
     }
     if (visualMoving) this.walkAnimMs += Math.min(dtMs, 50);
     else this.walkAnimMs = 0;
@@ -948,15 +985,25 @@ export class GridRenderer {
     if (pushDelta > 0) this.pushPoseMs = 260;
     else this.pushPoseMs = Math.max(0, this.pushPoseMs - dtMs);
 
+    // Sweat only flows after sustained stone-contact strain; a quick tap that
+    // pushes once and releases does not sweat.
+    if (state.pushStrainMs >= this.sweatStartMs) {
+      this.sweatAnimMs += Math.min(dtMs, 50);
+    } else {
+      this.sweatAnimMs = 0;
+    }
+
     this.playerNode.setPosition(
       this.displayedPlayer.x,
-      this.displayedPlayer.y + player.jumpHeight * this.cellSize,
+      this.displayedPlayer.y,
       0,
     );
 
-    // Ground shadow stays on the platform while the player follows the jump arc.
-    const shadowScale = Math.max(0.55, 1 - player.jumpHeight * 0.42);
-    this.playerShadow.node.setPosition(0, -player.jumpHeight * this.cellSize, 0);
+    // Ground shadow projects onto the chord/destination surface while the
+    // player follows the jump arc or an edge drop.
+    const arcCells = Math.max(0, footYCells - shadowYCells);
+    const shadowScale = Math.max(0.55, 1 - arcCells * 0.42);
+    this.playerShadow.node.setPosition(0, (shadowYCells - footYCells) * this.cellSize, 0);
     this.playerShadow.clear();
     this.playerShadow.fillColor = new Color(3, 12, 15, Math.round(72 * shadowScale));
     this.playerShadow.ellipse(0, 0, this.cellSize * 0.34 * shadowScale, this.cellSize * 0.075 * shadowScale);
@@ -974,7 +1021,12 @@ export class GridRenderer {
       scaleY *= 1 - landing * 0.10;
     }
     this.playerVisual.setScale(player.facing * scaleX, scaleY, 1);
-    this.drawPlayer(charge, player.jumpDurationMs === 720 && player.airborne, this.pushPoseMs > 0);
+    this.drawPlayer(
+      charge,
+      player.jumpDurationMs === 720 && player.airborne && !player.falling,
+      this.pushPoseMs > 0,
+      this.sweatAnimMs,
+    );
 
     if (state.lastEventId !== this.lastEventId) {
       this.lastEventId = state.lastEventId;

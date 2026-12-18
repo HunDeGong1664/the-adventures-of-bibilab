@@ -106,6 +106,14 @@ export interface PlayerState extends Cell {
   landingX: number;
   landingY: number;
   travelCells: number;
+  /**
+   * Web-demo only: the player walked off a ledge into an air cell and is in
+   * an explicit short edge-drop before committing the lower grid cell. The
+   * renderer plays an accelerating fall instead of snapping Y one cell down.
+   */
+  falling: boolean;
+  fallElapsedMs: number;
+  fallDurationMs: number;
 }
 
 export interface WorldState {
@@ -119,6 +127,12 @@ export interface WorldState {
   moves: number;
   pushes: number;
   hits: number;
+  /**
+   * Accumulated milliseconds of continuous stone-contact pushing in the
+   * active hold. Drives the renderer's sweat/strain feedback; resets to 0 on
+   * release, walking without contact, jumping and level load/undo restore.
+   */
+  pushStrainMs: number;
   /** Monotonic event sequence, useful for rendering feedback without another RNG. */
   lastEventId: number;
 }
@@ -209,6 +223,12 @@ export const FEEL = {
   bounceJumpHeightCells: 3.2,
   bounceJumpDurationMs: 720,
   gravityStepMs: 95,
+  /**
+   * Web-demo explicit ledge/edge drop length: long enough to read as a fall,
+   * and just above ten 60Hz fixed steps (166.7ms) so the ease-in curve lands
+   * with sub-pixel residual instead of a final visible Y snap.
+   */
+  edgeFallMs: 168,
   fallBounceMs: 180,
   maxFallBounces: 1,
   iceSlideIntervalMs: 105,
@@ -264,13 +284,13 @@ export const WEB_DEMO_RULES_PROFILE: RulesProfile = {
   // 3.75 cells/s (speed x0.9, another -10%).
   stepIntervalMs: 267,
   pushActivateMs: 0,
-  // A pushed cell takes 534ms: exactly half the new walking speed, giving the
-  // stone visible weight/contact resistance instead of matching walking cadence.
-  pushRepeatMs: 534,
+  // A pushed cell takes 801ms: exactly one third of the 267ms walking cadence
+  // (267 * 3), so sustained stone movement reads as visibly heavy straining.
+  pushRepeatMs: 801,
   pushSuccessLockMs: 0,
   allowStoneStack: false,
   glideCellsPerSecond: 1000 / 267,
-  pushGlideCellsPerSecond: 1000 / 534,
+  pushGlideCellsPerSecond: 1000 / 801,
 };
 
 export function cellKey(x: number, y: number): string {
