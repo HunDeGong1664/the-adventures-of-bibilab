@@ -126,7 +126,7 @@ export class GameMain extends Component {
       restart: () => this.restart(),
       previousLevel: () => this.switchLevel(-1),
       nextLevel: () => this.requestManualNext(),
-    }, this.compactControls);
+    }, this.effectiveCompactControls());
 
     input.on(Input.EventType.KEY_DOWN, this.onKeyDown, this);
     input.on(Input.EventType.KEY_UP, this.onKeyUp, this);
@@ -159,6 +159,10 @@ export class GameMain extends Component {
     this.logViewportDiagnostics();
     this.layout();
   };
+
+  private effectiveCompactControls(): boolean {
+    return this.compactControls || this.platform.safeArea.height < 500;
+  }
 
   private readSystemOrientation(): string {
     try {
@@ -227,7 +231,7 @@ export class GameMain extends Component {
     this.renderer.root.active = !portrait;
     this.controls.node.active = !portrait;
     this.renderer.layout(visible.width, visible.height, this.platform.safeArea);
-    this.controls.layout(this.platform.safeArea, this.compactControls);
+    this.controls.layout(this.platform.safeArea, this.effectiveCompactControls());
     const safe = this.platform.safeArea;
     const hud = calculateHudLayout(safe);
     const compactHud = safe.height < 500;

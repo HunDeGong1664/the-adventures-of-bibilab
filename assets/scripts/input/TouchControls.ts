@@ -9,8 +9,13 @@ import {
   Node,
   UITransform,
 } from 'cc';
-import { Direction } from '../core/LevelTypes';
-import { THUMB_TOUCH_SCALE, calculateControlLayout } from '../ui/ViewportLayout';
+import { Direction, TouchChordState } from '../core/LevelTypes';
+import {
+  JUMP_TOUCH_HEIGHT_SCALE,
+  JUMP_TOUCH_WIDTH_SCALE,
+  THUMB_TOUCH_SCALE,
+  calculateControlLayout,
+} from '../ui/ViewportLayout';
 
 const { ccclass } = _decorator;
 
@@ -42,6 +47,8 @@ interface VisualPalette {
 
 interface ButtonVisual {
   node: Node;
+  /** Scaled artwork child; the parent node keeps the unscaled touch rect. */
+  art: Node;
   transform: UITransform;
   graphics: Graphics;
   label: Label;
@@ -76,10 +83,10 @@ const PALETTES: Record<ButtonVariant, Record<ButtonVisualState, VisualPalette>> 
       text: new Color(234, 248, 243, 255),
     },
     pressed: {
-      fill: new Color(37, 70, 80, 255),
-      border: new Color(131, 226, 192, 190),
-      shadow: new Color(0, 0, 0, 95),
-      text: new Color(239, 255, 248, 255),
+      fill: new Color(52, 105, 112, 255),
+      border: new Color(174, 255, 226, 255),
+      shadow: new Color(0, 0, 0, 105),
+      text: new Color(244, 255, 250, 255),
     },
     disabled: {
       fill: new Color(30, 58, 67, 110),
@@ -96,10 +103,10 @@ const PALETTES: Record<ButtonVariant, Record<ButtonVisualState, VisualPalette>> 
       text: new Color(16, 37, 31, 255),
     },
     pressed: {
-      fill: new Color(154, 235, 205, 255),
-      border: new Color(220, 255, 242, 255),
-      shadow: new Color(0, 0, 0, 105),
-      text: new Color(10, 29, 24, 255),
+      fill: new Color(190, 255, 226, 255),
+      border: new Color(255, 255, 255, 255),
+      shadow: new Color(0, 0, 0, 112),
+      text: new Color(7, 31, 24, 255),
     },
     disabled: {
       fill: new Color(91, 132, 121, 150),
@@ -167,19 +174,32 @@ function paintButton(visual: ButtonVisual): void {
   const circular = visual.variant !== 'utility';
   const radius = Math.min(22, h / 2);
   const pressed = state === 'pressed' && visual.pointerInside;
-  const yOffset = pressed ? -2 : 0;
+  const yOffset = pressed ? -1 : 0;
+  const shadowYOffset = pressed ? -2 : -5;
   g.clear();
 
   // Soft offset slab: no image asset, and no change to the logical hit node.
+  // Compress the slab on press so the control visibly travels downward.
   g.fillColor = palette.shadow;
-  shapePath(g, w, h, radius, -5, circular);
+  shapePath(g, w, h, radius, shadowYOffset, circular);
   g.fill();
 
   g.fillColor = palette.fill;
   shapePath(g, w, h, radius, yOffset, circular);
   g.fill();
 
-  g.lineWidth = state === 'pressed' ? 4 : 3;
+  if (pressed) {
+    g.lineWidth = 7;
+    g.strokeColor = new Color(palette.border.r, palette.border.g, palette.border.b, 72);
+    if (circular) {
+      g.circle(0, yOffset, Math.min(w, h) / 2 + 2);
+    } else {
+      shapePath(g, w + 2, h + 2, Math.max(4, radius + 1), yOffset, false);
+    }
+    g.stroke();
+  }
+
+  g.lineWidth = pressed ? 5 : 3;
   g.strokeColor = palette.border;
   if (circular) {
     g.circle(0, yOffset, Math.min(w, h) / 2 - 1.5);
@@ -189,8 +209,8 @@ function paintButton(visual: ButtonVisual): void {
   g.stroke();
 
   if (state !== 'disabled' && visual.variant === 'jump') {
-    g.strokeColor = new Color(255, 255, 255, pressed ? 42 : 26);
-    g.lineWidth = 1.6;
+    g.strokeColor = new Color(255, 255, 255, pressed ? 72 : 26);
+    g.lineWidth = pressed ? 2.2 : 1.6;
     g.moveTo(-w * 0.28, h * 0.25 + yOffset);
     g.quadraticCurveTo(0, h * 0.38 + yOffset, w * 0.28, h * 0.25 + yOffset);
     g.stroke();
@@ -198,8 +218,12 @@ function paintButton(visual: ButtonVisual): void {
 
   visual.label.color = palette.text;
   visual.label.node.setPosition(0, yOffset + (visual.variant === 'utility' ? 1 : 0), 0);
-  const scale = state === 'pressed' && visual.pointerInside ? 0.94 : 1;
-  visual.node.setScale(scale, scale, 1);
+  const scale = pressed
+    ? (visual.variant === 'jump' ? 0.9 : visual.variant === 'direction' ? 0.88 : 0.97)
+    : 1;
+  // Scale only the artwork child. Scaling the hit node itself would shrink the
+  // expanded touch rectangle while a finger is still tracked.
+  visual.art.setScale(scale, scale, 1);
 }
 
 function makeLabel(parent: Node, text: string, fontSize: number): Label {
@@ -222,8 +246,7 @@ export class TouchControls extends Component {
   private right!: HoldButton;
   private jump!: TapButton;
   private taps: TapButton[] = [];
-  private directionKeys = { left: false, right: false };
-  private keyboard = { left: false, right: false };
+  private readonly chord = new TouchChordState();
   private inputLocked = false;
   private compact = false;
   private safe: SafeRect = { x: -600, y: -360, width: 1200, height: 720 };
@@ -308,17 +331,22 @@ export class TouchControls extends Component {
     text: string,
     variant: ButtonVariant,
   ): ButtonVisual {
-    // Round thumb controls (direction/jump) expand 18% beyond their visible
-    // diameter; compact top utility buttons keep 25% slop (48 -> 60px touch).
-    const touchScale = variant === 'utility' ? 1.25 : THUMB_TOUCH_SCALE;
-    const hitWidth = Math.max(44, width * touchScale);
-    const hitHeight = Math.max(44, height * touchScale);
+    // Direction controls expand 18% beyond their visible diameter. Jump keeps
+    // the same vertical slop but gets a wider horizontal rectangle for chords;
+    // compact top utility buttons keep 25% slop (48 -> 60px touch).
+    const baseTouchScale = variant === 'utility' ? 1.25 : THUMB_TOUCH_SCALE;
+    const touchScaleX = variant === 'jump' ? JUMP_TOUCH_WIDTH_SCALE : baseTouchScale;
+    const touchScaleY = variant === 'jump' ? JUMP_TOUCH_HEIGHT_SCALE : baseTouchScale;
+    const hitWidth = Math.max(44, width * touchScaleX);
+    const hitHeight = Math.max(44, height * touchScaleY);
     const node = uiNode(name, parent, x, y, hitWidth, hitHeight);
-    const graphics = node.addComponent(Graphics);
+    const art = uiNode(`${name}-art`, node, 0, 0, width, height);
+    const graphics = art.addComponent(Graphics);
     const fontSize = variant === 'utility' ? 19 : Math.round(height * 0.4);
-    const label = makeLabel(node, text, fontSize);
+    const label = makeLabel(art, text, fontSize);
     const visual: ButtonVisual = {
       node,
+      art,
       transform: node.getComponent(UITransform)!,
       graphics,
       label,
@@ -362,7 +390,9 @@ export class TouchControls extends Component {
     visual.node.on(Node.EventType.TOUCH_START, (event: EventTouch) => {
       this.stop(event);
       if (visual.disabled || button.pointerId !== null) return;
-      button.pointerId = event.getID();
+      const pointerId = event.getID()!;
+      if (immediate && !this.chord.pressJumpPointer(pointerId)) return;
+      button.pointerId = pointerId;
       button.cancelledPointerId = null;
       visual.state = 'pressed';
       visual.pointerInside = true;
@@ -391,6 +421,7 @@ export class TouchControls extends Component {
       if (button.pointerId === null || id !== button.pointerId) return;
       const inside = !cancelled && this.isInside(visual, event);
       button.pointerId = null;
+      this.chord.releasePointer(id);
       visual.state = 'normal';
       visual.pointerInside = false;
       paintButton(visual);
@@ -414,37 +445,39 @@ export class TouchControls extends Component {
   ): HoldButton {
     const visual = this.makeVisual(name, parent, x, y, size, size, text, 'direction');
     const button: HoldButton = { visual, pointerId: null, direction };
-    const key = direction < 0 ? 'left' : 'right';
 
     visual.node.on(Node.EventType.TOUCH_START, (event: EventTouch) => {
       this.stop(event);
       if (visual.disabled || button.pointerId !== null) return;
-      button.pointerId = event.getID();
+      const pointerId = event.getID()!;
+      if (!this.chord.pressDirectionPointer(pointerId, direction)) return;
+      button.pointerId = pointerId;
       visual.state = 'pressed';
       visual.pointerInside = true;
       paintButton(visual);
-      this.directionKeys[key] = true;
       this.emitDirection();
     }, this);
     visual.node.on(Node.EventType.TOUCH_MOVE, (event: EventTouch) => {
       this.stop(event);
-      if (event.getID() !== button.pointerId) return;
+      const pointerId = event.getID()!;
+      if (pointerId !== button.pointerId) return;
       const inside = this.isInside(visual, event);
       if (inside !== visual.pointerInside) {
         visual.pointerInside = inside;
-        this.directionKeys[key] = inside;
+        this.chord.updateDirectionPointer(pointerId, inside);
         this.emitDirection();
       }
       paintButton(visual);
     }, this);
     const release = (event: EventTouch, cancelled: boolean): void => {
       this.stop(event);
-      if (button.pointerId === null || event.getID() !== button.pointerId) return;
+      const pointerId = event.getID()!;
+      if (button.pointerId === null || pointerId !== button.pointerId) return;
       button.pointerId = null;
+      this.chord.releasePointer(pointerId);
       visual.state = 'normal';
       visual.pointerInside = false;
       paintButton(visual);
-      this.directionKeys[key] = false;
       this.emitDirection();
       // Cancelled and outside release both clear the hold; no sticky movement.
       void cancelled;
@@ -455,15 +488,14 @@ export class TouchControls extends Component {
   }
 
   setKeyboardDirection(direction: Direction, pressed: boolean): void {
-    this.keyboard[direction < 0 ? 'left' : 'right'] = pressed;
+    this.chord.setKeyboardDirection(direction, pressed);
     this.emitDirection();
   }
 
   private emitDirection(): void {
-    const left = !this.inputLocked && (this.directionKeys.left || this.keyboard.left);
-    const right = !this.inputLocked && (this.directionKeys.right || this.keyboard.right);
-    this.actions.setDirection(-1, left);
-    this.actions.setDirection(1, right);
+    const snapshot = this.chord.directionSnapshot(this.inputLocked);
+    this.actions.setDirection(-1, snapshot.left);
+    this.actions.setDirection(1, snapshot.right);
   }
 
   private clearPointers(): void {
@@ -486,10 +518,7 @@ export class TouchControls extends Component {
       tap.visual.pointerInside = false;
       paintButton(tap.visual);
     }
-    this.directionKeys.left = false;
-    this.directionKeys.right = false;
-    this.keyboard.left = false;
-    this.keyboard.right = false;
+    this.chord.clear();
   }
 
   clearInput(): void {

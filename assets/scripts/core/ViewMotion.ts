@@ -41,22 +41,31 @@ export interface GroundBaselinePlayer {
   jumpHeight?: number;
 }
 
-const FALLBACK_EDGE_FALL_MS = 160;
+const FALLBACK_EDGE_FALL_MS = 300;
+/**
+ * The first part of an edge step keeps the feet at the ledge height while the
+ * pivot glides horizontally into the adjacent air cell. The vertical drop
+ * starts only after the sprite has had time to reach the visual edge.
+ */
+export const EDGE_FALL_HOLD_MS = 140;
 
-/** Normalized 0..1 progress of an explicit edge drop. */
+/** Normalized 0..1 vertical-drop progress of an explicit edge drop. */
 export function edgeFallProgress(player: GroundBaselinePlayer): number {
   if (!player.falling) return 0;
   const duration = player.fallDurationMs && player.fallDurationMs > 0
     ? player.fallDurationMs
     : FALLBACK_EDGE_FALL_MS;
-  return Math.min(1, Math.max(0, (player.fallElapsedMs ?? 0) / duration));
+  const dropDuration = Math.max(1, duration - EDGE_FALL_HOLD_MS);
+  const elapsed = Math.max(0, (player.fallElapsedMs ?? 0) - EDGE_FALL_HOLD_MS);
+  return Math.min(1, Math.max(0, elapsed / dropDuration));
 }
 
 /**
  * Rendered foot Y (grid cells) during an edge drop. The logical occupied cell
- * stays at the upper ledge Y until the final tick; the view plays an
- * accelerating (ease-in quadratic) one-cell drop so leaving a stone edge has
- * a visible falling transition instead of an instant Y snap.
+ * stays at the upper ledge Y until the final tick. The view first holds that
+ * height during the horizontal edge approach, then plays an accelerating
+ * (ease-in quadratic) one-cell drop so leaving a stone edge reads as “walk to
+ * the edge, then fall” instead of dropping immediately at the old center.
  */
 export function edgeFallFootY(player: GroundBaselinePlayer): number {
   if (!player.falling) return player.y;

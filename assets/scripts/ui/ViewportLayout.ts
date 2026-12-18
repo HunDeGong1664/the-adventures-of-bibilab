@@ -33,10 +33,20 @@ export interface ControlLayout {
   restartX: number;
   previousX: number;
   nextX: number;
+  /** Logical UITransform hit dimensions; jump gains extra horizontal slop. */
+  directionHitWidth: number;
+  directionHitHeight: number;
+  jumpHitWidth: number;
+  jumpHitHeight: number;
 }
 
 /** Touch nodes expand 18% beyond the visible round thumb controls. */
 export const THUMB_TOUCH_SCALE = 1.18;
+/** Jump is the second finger in the common Right+Jump chord: widen X slop. */
+export const JUMP_TOUCH_WIDTH_SCALE = 1.32;
+export const JUMP_TOUCH_HEIGHT_SCALE = 1.18;
+/** Empty gap between the left and right direction hit rectangles. */
+export const DIRECTION_HIT_GAP = 22;
 
 export interface HudLayout {
   centerX: number;
@@ -113,9 +123,16 @@ export function calculateControlLayout(safeInput: CenterRect, compact: boolean):
   const edgeInset = 6;
   const leftEdge = safe.x + edgeInset;
   const rightEdge = safe.x + safe.width - edgeInset;
-  // UITransform hit nodes add THUMB_TOUCH_SCALE slop; keep them in safe area.
-  const directionHitHalf = size * THUMB_TOUCH_SCALE / 2;
-  const jumpHitHalf = jumpSize * THUMB_TOUCH_SCALE / 2;
+  // UITransform hit nodes add touch slop; keep them in the safe area. Jump
+  // gets a wider horizontal rectangle for the common Right+Jump two-finger
+  // chord without increasing its vertical footprint over the board.
+  const directionHitWidth = size * THUMB_TOUCH_SCALE;
+  const directionHitHeight = size * THUMB_TOUCH_SCALE;
+  const jumpHitWidth = jumpSize * JUMP_TOUCH_WIDTH_SCALE;
+  const jumpHitHeight = jumpSize * JUMP_TOUCH_HEIGHT_SCALE;
+  const directionHitHalf = directionHitWidth / 2;
+  const jumpHitHalfWidth = jumpHitWidth / 2;
+  const jumpHitHalfHeight = jumpHitHeight / 2;
   const leftX = leftEdge + directionHitHalf;
   const undoHalf = 104 * 1.25 / 2;
   const utilityHalf = 88 * 1.25 / 2;
@@ -127,14 +144,18 @@ export function calculateControlLayout(safeInput: CenterRect, compact: boolean):
     size,
     jumpSize,
     leftX,
-    rightX: leftX + directionHitHalf * 2 + 8,
-    jumpX: rightEdge - jumpHitHalf,
-    bottomY: safe.y + 10 + directionHitHalf,
+    rightX: leftX + directionHitWidth + DIRECTION_HIT_GAP,
+    jumpX: rightEdge - jumpHitHalfWidth,
+    bottomY: safe.y + 10 + Math.max(directionHitHeight / 2, jumpHitHalfHeight),
     topY: safe.y + safe.height - 40,
     undoX,
     restartX,
     previousX,
     nextX,
+    directionHitWidth,
+    directionHitHeight,
+    jumpHitWidth,
+    jumpHitHeight,
   };
 }
 

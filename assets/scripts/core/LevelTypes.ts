@@ -201,6 +201,72 @@ export class DirectionInputBuffer {
   }
 }
 
+interface DirectionPointerState {
+  direction: Direction;
+  inside: boolean;
+}
+
+/**
+ * Per-touch-id chord state for the Cocos touch buttons.
+ *
+ * The important invariant is that a second finger on Jump must never overwrite
+ * or clear the first finger's Right hold. Pointer ownership is tracked by id
+ * instead of one global “current touch”, while keyboard state remains a
+ * separate chord source.
+ */
+export class TouchChordState {
+  private directionPointers = new Map<number, DirectionPointerState>();
+  private jumpPointers = new Set<number>();
+  private keyboard = { left: false, right: false };
+
+  pressDirectionPointer(pointerId: number, direction: Direction): boolean {
+    if (this.directionPointers.has(pointerId)) return false;
+    this.directionPointers.set(pointerId, { direction, inside: true });
+    return true;
+  }
+
+  updateDirectionPointer(pointerId: number, inside: boolean): boolean {
+    const pointer = this.directionPointers.get(pointerId);
+    if (!pointer || pointer.inside === inside) return false;
+    pointer.inside = inside;
+    return true;
+  }
+
+  pressJumpPointer(pointerId: number): boolean {
+    if (this.jumpPointers.has(pointerId)) return false;
+    this.jumpPointers.add(pointerId);
+    return true;
+  }
+
+  releasePointer(pointerId: number): void {
+    this.directionPointers.delete(pointerId);
+    this.jumpPointers.delete(pointerId);
+  }
+
+  setKeyboardDirection(direction: Direction, pressed: boolean): void {
+    this.keyboard[direction < 0 ? 'left' : 'right'] = pressed;
+  }
+
+  directionSnapshot(inputLocked = false): { left: boolean; right: boolean } {
+    if (inputLocked) return { left: false, right: false };
+    let left = this.keyboard.left;
+    let right = this.keyboard.right;
+    for (const pointer of this.directionPointers.values()) {
+      if (!pointer.inside) continue;
+      if (pointer.direction < 0) left = true;
+      else right = true;
+    }
+    return { left, right };
+  }
+
+  clear(): void {
+    this.directionPointers.clear();
+    this.jumpPointers.clear();
+    this.keyboard.left = false;
+    this.keyboard.right = false;
+  }
+}
+
 export const GRID_WIDTH = 20;
 export const GRID_HEIGHT = 12;
 export const FIXED_STEP_MS = 1000 / 60;
@@ -224,11 +290,12 @@ export const FEEL = {
   bounceJumpDurationMs: 720,
   gravityStepMs: 95,
   /**
-   * Web-demo explicit ledge/edge drop length: long enough to read as a fall,
-   * and just above ten 60Hz fixed steps (166.7ms) so the ease-in curve lands
-   * with sub-pixel residual instead of a final visible Y snap.
+   * Web-demo explicit ledge/edge step length. The first 140ms holds Y while
+   * the sprite glides just past the visual edge (0.5 cell at 267ms/cell); the
+   * remaining 160ms play the ease-in drop. 300ms is eighteen 60Hz fixed steps,
+   * so the final commit has no residual Y snap.
    */
-  edgeFallMs: 168,
+  edgeFallMs: 300,
   fallBounceMs: 180,
   maxFallBounces: 1,
   iceSlideIntervalMs: 105,

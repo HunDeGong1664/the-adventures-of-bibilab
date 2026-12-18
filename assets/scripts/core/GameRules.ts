@@ -602,7 +602,8 @@ export class GameRules {
     // Converting an in-progress edge drop into a jump: preserve the exact
     // fractional foot Y already on screen so the arc does not pop back up to
     // the ledge cell. The value is render-only; logical Y stays grid-bound.
-    const cancelFallBaseline = player.falling ? edgeFallFootY(player) : null;
+    const wasEdgeFall = player.falling;
+    const cancelFallBaseline = wasEdgeFall ? edgeFallFootY(player) : null;
     this.beginCheckpoint();
     player.airborne = true;
     player.falling = false;
@@ -644,9 +645,13 @@ export class GameRules {
       // previous two-cell assisted jump remains available to bounce high jumps.
       const normalDistances = this.level.source === 'product-data' ? [1] : [1, 2];
       const distances = boosted ? [4, 3, 2, 1] : normalDistances;
+      // A jump converted from an explicit edge drop starts in the upper air
+      // cell. Allow its assisted search to descend one cell to the validated
+      // lower ledge/floor; ordinary jumps keep their original rise/flat search.
+      const minRise = wasEdgeFall ? -1 : 0;
       for (const distance of distances) {
         const targetX = player.x + dir * distance;
-        for (let rise = boosted ? maxRise : 1; rise >= 0; rise--) {
+        for (let rise = boosted ? maxRise : 1; rise >= minRise; rise--) {
           const candidateY = player.y + rise;
           const isArrivalExit = this.level.objective?.type === 'exit-only'
             && targetX === this.level.exit?.x && candidateY === this.level.exit?.y;
@@ -659,6 +664,16 @@ export class GameRules {
           }
         }
         if (travelCells > 0) break;
+      }
+    }
+    if (travelCells === 0 && wasEdgeFall) {
+      // Never let an edge-drop jump fall back to the transient unsupported
+      // upper air cell. beginEdgeFall only enters that state after validating
+      // the one-cell-lower destination, so use it as the safety landing.
+      const lowerY = player.y - 1;
+      if (this.canOccupy(player.x, lowerY) && this.supports(player.x, lowerY - 1)) {
+        landingX = player.x;
+        landingY = lowerY;
       }
     }
     player.landingX = landingX;

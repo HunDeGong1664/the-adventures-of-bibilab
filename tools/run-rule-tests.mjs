@@ -7,7 +7,7 @@ await compile();
 const require = createRequire(import.meta.url);
 const { normalizeLevel, normalizeLevelFile } = require('../.tmp/rules/core/LevelLoader.js');
 const { GameRules } = require('../.tmp/rules/core/GameRules.js');
-const { FIXED_STEP_MS, DirectionInputBuffer, FEEL, WEB_DEMO_RULES_PROFILE } = require('../.tmp/rules/core/LevelTypes.js');
+const { FIXED_STEP_MS, DirectionInputBuffer, FEEL, TouchChordState, WEB_DEMO_RULES_PROFILE } = require('../.tmp/rules/core/LevelTypes.js');
 const { LevelFlow, LEVEL_WIN_TRANSITION_MS } = require('../.tmp/rules/core/LevelFlow.js');
 const {
   playerGroundBaselineY,
@@ -19,8 +19,18 @@ const {
   sweatPhase,
   sweatDropPose,
   SWEAT_CYCLE_MS,
+  EDGE_FALL_HOLD_MS,
 } = require('../.tmp/rules/core/ViewMotion.js');
-const { calculateBoardLayout, calculateControlLayout, THUMB_TOUCH_SCALE, DESIGN_WIDTH, DESIGN_HEIGHT } = require('../.tmp/rules/ui/ViewportLayout.js');
+const {
+  calculateBoardLayout,
+  calculateControlLayout,
+  THUMB_TOUCH_SCALE,
+  JUMP_TOUCH_WIDTH_SCALE,
+  JUMP_TOUCH_HEIGHT_SCALE,
+  DIRECTION_HIT_GAP,
+  DESIGN_WIDTH,
+  DESIGN_HEIGHT,
+} = require('../.tmp/rules/ui/ViewportLayout.js');
 
 const source = await readFile(new URL('./test-data/samples.json', import.meta.url), 'utf8');
 const levels = normalizeLevelFile(JSON.parse(source), 'samples.json');
@@ -506,24 +516,30 @@ test('web-demo walking off a stone edge plays an explicit multi-tick fall before
   assert.equal(playerRenderFootY(player), 2);
   assert.equal(playerShadowFootY(player), 1);
 
-  // One more tick advances the fall: rendered foot is strictly between the
-  // ledge and the lower cell on the ease-in curve.
+  // The first short approach window keeps Y at the ledge while X glides to
+  // the visual edge. This is the round-5 correction for “drops immediately
+  // instead of moving to the edge first”.
   advance(game, FIXED_STEP_MS, idle);
   player = game.snapshot().player;
   assert.equal(player.falling, true);
-  assert.ok(player.fallElapsedMs > 0 && player.fallElapsedMs < FEEL.edgeFallMs);
-  const firstFootY = edgeFallFootY(player);
-  assert.ok(firstFootY < 2 && firstFootY > 1.9, `early fall frame barely drops, got ${firstFootY}`);
-  assert.equal(playerRenderFootY(player), firstFootY);
+  assert.ok(player.fallElapsedMs > 0 && player.fallElapsedMs < EDGE_FALL_HOLD_MS);
+  assert.equal(edgeFallFootY(player), 2, 'Y stays level during the edge approach');
+  assert.equal(playerRenderFootY(player), 2);
   assert.equal(playerShadowFootY(player), 1);
 
   let sawMidFall = false;
   let landed = false;
-  for (let i = 0; i < 30; i++) {
+  for (let i = 0; i < 40; i++) {
     advance(game, FIXED_STEP_MS, idle);
     player = game.snapshot().player;
-    if (player.falling && player.fallElapsedMs > 33 && player.fallElapsedMs < FEEL.edgeFallMs) {
+    if (
+      player.falling
+      && player.fallElapsedMs > EDGE_FALL_HOLD_MS + 20
+      && player.fallElapsedMs < FEEL.edgeFallMs
+    ) {
       sawMidFall = true;
+      const footY = edgeFallFootY(player);
+      assert.ok(footY < 2 && footY > 1, `ease-in drop should be underway, got ${footY}`);
     }
     if (!player.airborne) {
       landed = true;
@@ -606,13 +622,14 @@ test('edge fall can be converted into a jump without a vertical pop', () => {
   for (let i = 0; i < 3; i++) advance(game, FIXED_STEP_MS, idle);
   game.advance(FIXED_STEP_MS, { left: false, right: true });
   game.drainEvents();
-  // Let the drop run two ticks, then press jump while still falling.
-  advance(game, FIXED_STEP_MS, { left: false, right: true });
-  advance(game, FIXED_STEP_MS, { left: false, right: true });
+  // Let the drop pass the horizontal edge-approach hold, then press jump
+  // while still falling.
+  for (let i = 0; i < 9; i++) advance(game, FIXED_STEP_MS, { left: false, right: true });
   let player = game.snapshot().player;
   assert.equal(player.falling, true);
+  assert.ok(player.fallElapsedMs > EDGE_FALL_HOLD_MS);
   const fallingFoot = edgeFallFootY(player);
-  assert.ok(fallingFoot < 2 && fallingFoot > 1.9);
+  assert.ok(fallingFoot < 2 && fallingFoot > 1.9, `expected a shallow drop, got ${fallingFoot}`);
 
   game.jump();
   game.advance(FIXED_STEP_MS, idle);
@@ -669,13 +686,22 @@ test('push strain accumulates during stone contact and clears on release; sweat/
     'two staggered drops occupy different phases',
   );
 
-  // Edge-fall pure curve: quadratic ease-in from the ledge to one cell below.
+  // Edge-fall pure curve: a level approach hold followed by quadratic ease-in
+  // from the ledge to one cell below.
   assert.equal(edgeFallProgress({ falling: false }), 0);
   assert.equal(edgeFallFootY({ y: 2, falling: false }), 2);
-  const midFall = { y: 2, falling: true, fallElapsedMs: 80, fallDurationMs: 160 };
+  const approach = { y: 2, falling: true, fallElapsedMs: EDGE_FALL_HOLD_MS, fallDurationMs: FEEL.edgeFallMs };
+  assert.equal(edgeFallProgress(approach), 0);
+  assert.equal(edgeFallFootY(approach), 2);
+  const midFall = {
+    y: 2,
+    falling: true,
+    fallElapsedMs: EDGE_FALL_HOLD_MS + (FEEL.edgeFallMs - EDGE_FALL_HOLD_MS) / 2,
+    fallDurationMs: FEEL.edgeFallMs,
+  };
   assert.ok(Math.abs(edgeFallProgress(midFall) - 0.5) < 1e-9);
   assert.ok(Math.abs(edgeFallFootY(midFall) - 1.75) < 1e-9);
-  const endFall = { ...midFall, fallElapsedMs: 160 };
+  const endFall = { ...midFall, fallElapsedMs: FEEL.edgeFallMs };
   assert.equal(edgeFallProgress(endFall), 1);
   assert.equal(edgeFallFootY(endFall), 1);
 
@@ -1096,25 +1122,41 @@ test('expanded control hit boxes meet 44px minimum and stay inside safe area', (
   for (const compact of [false, true]) {
     const safe = { x: -600, y: -360, width: 1200, height: 720 };
     const controls = calculateControlLayout(safe, compact);
-    const directionHit = controls.size * THUMB_TOUCH_SCALE;
-    const jumpHit = controls.jumpSize * THUMB_TOUCH_SCALE;
-    assert.ok(directionHit >= 44 && jumpHit >= 44);
+    const directionHit = controls.directionHitWidth;
+    const directionHitHeight = controls.directionHitHeight;
+    const jumpHitWidth = controls.jumpHitWidth;
+    const jumpHitHeight = controls.jumpHitHeight;
+    assert.equal(directionHit, controls.size * THUMB_TOUCH_SCALE);
+    assert.equal(directionHitHeight, controls.size * THUMB_TOUCH_SCALE);
+    assert.equal(jumpHitWidth, controls.jumpSize * JUMP_TOUCH_WIDTH_SCALE);
+    assert.equal(jumpHitHeight, controls.jumpSize * JUMP_TOUCH_HEIGHT_SCALE);
+    assert.ok(directionHit >= 44 && jumpHitWidth >= 44 && jumpHitHeight >= 44);
     // Feedback round 1: direction/jump buttons are enlarged true circles,
     // with the jump button slightly larger than the directions.
     assert.ok(controls.size >= (compact ? 80 : 94), `direction button too small: ${controls.size}`);
     assert.ok(controls.jumpSize > controls.size, 'jump circle should be larger');
     assert.ok(controls.leftX - directionHit / 2 >= safe.x);
-    assert.ok(controls.rightX - directionHit / 2 >= controls.leftX + directionHit / 2 + 8,
-      'direction hit boxes must not overlap');
+    assert.ok(
+      controls.rightX - directionHit / 2 >= controls.leftX + directionHit / 2 + DIRECTION_HIT_GAP,
+      'direction hit boxes keep the requested clearer gap',
+    );
     assert.ok(controls.rightX + directionHit / 2 <= safe.x + safe.width);
-    assert.ok(controls.jumpX + jumpHit / 2 <= safe.x + safe.width);
-    assert.ok(controls.bottomY - directionHit / 2 >= safe.y);
+    assert.ok(controls.jumpX + jumpHitWidth / 2 <= safe.x + safe.width);
+    assert.ok(controls.bottomY - directionHitHeight / 2 >= safe.y);
+    assert.ok(controls.bottomY - jumpHitHeight / 2 >= safe.y, 'jump hit box stays above the bottom safe edge');
     assert.ok(controls.topY + 48 * 1.25 / 2 <= safe.y + safe.height);
-    // Visible circles tuck close to the left/right screen edges (≤17px gap).
+    // Visible direction circles tuck close to the left edge; the wider jump
+    // chord hit rectangle intentionally trades a little right-edge inset.
     assert.ok(controls.leftX - controls.size / 2 <= safe.x + 17,
       `left circle too far from edge: ${controls.leftX - controls.size / 2 - safe.x}`);
-    assert.ok(controls.jumpX + controls.jumpSize / 2 >= safe.x + safe.width - 17,
-      'jump circle too far from right edge');
+    assert.ok(controls.rightX - controls.leftX - controls.size >= 34,
+      'visible left/right arrow circles should feel separated');
+    assert.ok(controls.jumpX + controls.jumpSize / 2 >= safe.x + safe.width - 26,
+      'jump circle remains near the right edge');
+    assert.ok(
+      controls.rightX + directionHit / 2 + 12 <= controls.jumpX - jumpHitWidth / 2,
+      'right direction and jump hit areas must not overlap',
+    );
     assert.ok(controls.undoX - 104 * 1.25 / 2 >= safe.x);
     assert.ok(controls.nextX + 88 * 1.25 / 2 <= safe.x + safe.width);
     const utilityBoxes = [
@@ -1212,6 +1254,116 @@ test('portrait viewport does not produce a falsely valid landscape board', () =>
 test('invalid dimensions and overlapping spawns are rejected', () => {
   assert.throws(() => normalizeLevelFile({ schemaVersion: 1, levels: [{ ...levels[0], width: 19 }] }), /20×12/);
   assert.throws(() => normalizeLevelFile({ schemaVersion: 1, levels: [{ ...levels[0], stones: [{ id: 'x', x: 2, y: 1 }] }] }), /overlaps a stone|multiple stones|overlaps/);
+});
+
+test('L001 screenshot ledge: rendered tiles, support and left-edge movement agree', () => {
+  const l001 = formalLevels.find((level) => level.id === 'L001');
+  assert.ok(l001, 'formal L001 exists');
+  assert.deepEqual(l001.player, { x: 2, y: 2 });
+  assert.deepEqual(l001.exit, { x: 6, y: 3 });
+  assert.deepEqual(l001.stones, [], 'L001 has no hidden/runtime stone entities');
+  const tile = (x, y) => l001.grid[y * 20 + x];
+  for (let x = 1; x <= 18; x++) {
+    assert.equal(tile(x, 1), 'ground', `visible lower floor at ${x},1`);
+  }
+  for (let x = 4; x <= 6; x++) {
+    assert.equal(tile(x, 2), 'ground', `visible three-step platform block at ${x},2`);
+    assert.equal(tile(x, 3), x === 6 ? 'exit' : 'empty');
+  }
+  assert.equal(tile(3, 2), 'empty', 'the apparent left approach cell above the floor is air');
+  assert.equal(tile(3, 1), 'ground', 'that air cell is supported by the continuous lower floor');
+
+  const game = new GameRules(WEB_DEMO_RULES_PROFILE);
+  game.load(structuredClone(l001));
+  const fresh = (input) => advance(game, FIXED_STEP_MS, input);
+
+  fresh({ left: false, right: true });
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 2]);
+
+  game.jump();
+  for (let i = 0; i < 60; i++) {
+    fresh({ left: false, right: true });
+    if (i > 2 && !game.snapshot().player.airborne) break;
+  }
+  let player = game.snapshot().player;
+  assert.deepEqual([player.x, player.y], [4, 3], 'assisted jump mounts the visible first block');
+  assert.equal(tile(player.x, player.y - 1), 'ground');
+
+  // Release, then use discrete fresh presses. Walking right one cell across
+  // the top must stay level; only the next left at x=4 is the actual edge.
+  fresh(idle);
+  fresh({ left: false, right: true });
+  player = game.snapshot().player;
+  assert.deepEqual([player.x, player.y], [5, 3]);
+  assert.equal(player.airborne, false);
+
+  fresh(idle);
+  fresh({ left: true, right: false });
+  player = game.snapshot().player;
+  assert.deepEqual([player.x, player.y], [4, 3], 'left from the middle of the platform walks normally');
+  assert.equal(player.airborne, false);
+  assert.equal(player.falling, false);
+
+  fresh(idle);
+  fresh({ left: true, right: false });
+  player = game.snapshot().player;
+  assert.deepEqual([player.x, player.y], [3, 3], 'the next left enters the one air cell beyond the ledge');
+  assert.equal(player.falling, true);
+
+  // Round-5 invisible-platform bug: converting that edge drop to a left jump
+  // must not leave the player parked in the unsupported upper air cell.
+  game.jump();
+  for (let i = 0; i < 60; i++) {
+    fresh({ left: true, right: false });
+    if (i > 2 && !game.snapshot().player.airborne) break;
+  }
+  player = game.snapshot().player;
+  assert.equal(player.airborne, false);
+  assert.equal(player.falling, false);
+  assert.deepEqual([player.x, player.y], [2, 2], 'assisted left jump lands on the continuous visible floor');
+  assert.equal(tile(player.x, player.y - 1), 'ground');
+
+  for (let i = 0; i < 120; i++) fresh(idle);
+  player = game.snapshot().player;
+  assert.deepEqual([player.x, player.y], [2, 2], 'idle state never remains on an invisible support');
+});
+
+test('TouchChordState keeps Right held while a separate pointer presses Jump', () => {
+  const chord = new TouchChordState();
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: false });
+
+  assert.equal(chord.pressDirectionPointer(11, 1), true);
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: true });
+
+  // A distinct second finger owns Jump and must not clear pointer 11.
+  assert.equal(chord.pressJumpPointer(22), true);
+  assert.equal(chord.pressJumpPointer(22), false, 'repeat event for same touch is not a second edge');
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: true });
+
+  chord.releasePointer(22);
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: true }, 'jump release leaves Right held');
+  chord.releasePointer(11);
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: false });
+
+  // Sliding a direction finger outside its hit rectangle temporarily silences
+  // it while retaining pointer ownership for slide-back.
+  assert.equal(chord.pressDirectionPointer(33, -1), true);
+  assert.deepEqual(chord.directionSnapshot(), { left: true, right: false });
+  chord.updateDirectionPointer(33, false);
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: false });
+  chord.updateDirectionPointer(33, true);
+  assert.deepEqual(chord.directionSnapshot(), { left: true, right: false });
+  chord.releasePointer(33);
+
+  // Keyboard and touch are independent chord sources; lock suppresses output
+  // without mutating physical ownership.
+  chord.setKeyboardDirection(1, true);
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: true });
+  chord.pressDirectionPointer(44, -1);
+  assert.deepEqual(chord.directionSnapshot(true), { left: false, right: false });
+  assert.deepEqual(chord.directionSnapshot(false), { left: true, right: true });
+  chord.clear();
+  assert.deepEqual(chord.directionSnapshot(), { left: false, right: false });
 });
 
 let failed = 0;
