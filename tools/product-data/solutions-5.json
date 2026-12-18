@@ -1,17 +1,24 @@
 {
  "meta": {
-  "version": "v0.5.1",
+  "version": "v0.5.2",
   "source": "levels-v0.5.json",
   "ruleset": "v0.5-grid-v1",
   "coordinate": "x 向右、y 向下；grid[y][x]；每步 ops=1；下降显式触发（1 op），无自动掉落",
-  "generated_from": "levels-v0.5.json v0.5.1（L011/L014/L016/L017 石块 y9→y8，par 未改）",
+  "generated_from": "levels-v0.5.json v0.5.2（重做 L004/L013 适配禁止同排叠石；本审计文件仅收录 5 个产品方案关，其中 L013 由旧 10 步叠石解改为 9 步填坑+垫脚解，其余 4 关沿用 v0.5.1）",
   "finding_mandatory": "顶击无法成为“必经步”的证明：①顶击只改变材质状态，不移动石块、不改变可站立面；②材质只影响被推后的滑行距离；③能被顶击的石块必在玩家头顶，而头顶格只有两种：井口（玩家无法站立，因而无法从侧面推它）或有地板的通道（可以推，但普通石也能推到同一位置，只是需要多推几次）。因此任何含顶击的解，删掉顶击后仍可达，且 ops 不增；最短解必然不含顶击。结论：这不是某一关的问题，换 L014/L017 同样不成立，需要改规则（例如“顶击后石块失支撑下落 1 格”或“冰石可滑过 1 格缺口”）才能做出真正的必经。",
-  "par_unchanged": {
+  "par_current": {
    "L011": 6,
-   "L013": 10,
+   "L013": 9,
    "L014": 10,
    "L016": 12,
    "L017": 13
+  },
+  "par_changed_in_v0_5_2": {
+   "L013": {
+    "from": 10,
+    "to": 9,
+    "reason": "禁止同排叠石后，旧叠石+推石 10 步解失效；重做地形为 x6 填坑桥 + x10 两级立柱，BFS 在 product 与 web-demo 两档的最短解均为 9（2 走 +1 填坑推 +2 走 +1 垫脚推 +3 跳）。L011/L014/L016/L017 par 不变。"
+   }
   }
  },
  "levels": [
@@ -120,12 +127,12 @@
   },
   {
    "level_id": "L013",
-   "par_ops": 10,
+   "par_ops": 9,
    "actions": [
     {
      "step": 1,
      "action": "walk_right",
-     "desc": "走 1 格",
+     "desc": "向右走 1 格",
      "ops": 1,
      "cum_ops": 1,
      "from": {
@@ -140,7 +147,7 @@
     {
      "step": 2,
      "action": "walk_right",
-     "desc": "走 1 格",
+     "desc": "向右走 1 格，贴近左侧石块",
      "ops": 1,
      "cum_ops": 2,
      "from": {
@@ -154,8 +161,8 @@
     },
     {
      "step": 3,
-     "action": "walk_right",
-     "desc": "走 1 格",
+     "action": "push_right",
+     "desc": "把左侧石块向右推入 x=6 的坑：石块落入坑格 (6,10) 并填坑成桥（坑底 (6,11) 承托），玩家前进到 (5,9)",
      "ops": 1,
      "cum_ops": 3,
      "from": {
@@ -165,12 +172,22 @@
      "to": {
       "x": 5,
       "y": 9
+     },
+     "stone": {
+      "from": {
+       "x": 5,
+       "y": 9
+      },
+      "to": {
+       "x": 6,
+       "y": 10
+      }
      }
     },
     {
      "step": 4,
      "action": "walk_right",
-     "desc": "走 1 格",
+     "desc": "沿填坑石面走过坑，到 (6,9)",
      "ops": 1,
      "cum_ops": 4,
      "from": {
@@ -185,7 +202,7 @@
     {
      "step": 5,
      "action": "walk_right",
-     "desc": "走 1 格",
+     "desc": "向右走 1 格，接近第二块石",
      "ops": 1,
      "cum_ops": 5,
      "from": {
@@ -199,8 +216,8 @@
     },
     {
      "step": 6,
-     "action": "walk_right",
-     "desc": "走 1 格",
+     "action": "push_right",
+     "desc": "把第二块石向右推到 x=10 立柱旁 (9,9) 作为垫脚",
      "ops": 1,
      "cum_ops": 6,
      "from": {
@@ -210,12 +227,22 @@
      "to": {
       "x": 8,
       "y": 9
+     },
+     "stone": {
+      "from": {
+       "x": 8,
+       "y": 9
+      },
+      "to": {
+       "x": 9,
+       "y": 9
+      }
      }
     },
     {
      "step": 7,
-     "action": "walk_right",
-     "desc": "走 1 格",
+     "action": "jump_right",
+     "desc": "向右跳上垫脚石顶面 (9,8)",
      "ops": 1,
      "cum_ops": 7,
      "from": {
@@ -224,82 +251,47 @@
      },
      "to": {
       "x": 9,
-      "y": 9
+      "y": 8
      }
     },
     {
      "step": 8,
-     "action": "walk_right",
-     "desc": "走 1 格",
+     "action": "jump_right",
+     "desc": "从石面跳上两级立柱的柱顶 (10,7)",
      "ops": 1,
      "cum_ops": 8,
      "from": {
       "x": 9,
-      "y": 9
+      "y": 8
      },
      "to": {
       "x": 10,
-      "y": 9
+      "y": 7
      }
     },
     {
      "step": 9,
-     "action": "push_stack_right",
-     "desc": "推石叠到另一块石上",
+     "action": "jump_right",
+     "desc": "从柱顶向右水平跳抵出口 (11,7)，通关",
      "ops": 1,
      "cum_ops": 9,
      "from": {
       "x": 10,
-      "y": 9
+      "y": 7
      },
      "to": {
       "x": 11,
-      "y": 9
-     },
-     "stone": {
-      "from": {
-       "x": 11,
-       "y": 9
-      },
-      "to": {
-       "x": 12,
-       "y": 8
-      }
-     }
-    },
-    {
-     "step": 10,
-     "action": "push_right",
-     "desc": "推石 1 格",
-     "ops": 1,
-     "cum_ops": 10,
-     "from": {
-      "x": 11,
-      "y": 9
-     },
-     "to": {
-      "x": 12,
-      "y": 9
-     },
-     "stone": {
-      "from": {
-       "x": 12,
-       "y": 9
-      },
-      "to": {
-       "x": 13,
-       "y": 9
-      }
+      "y": 7
      }
     }
    ],
-   "final_ops": 10,
+   "final_ops": 9,
    "par_reachable": true,
    "mechanic_used_in_path": true,
    "hit_reachable": false,
    "hit_cost_ops": 0,
    "hit_in_par_path": false,
-   "note": "未改动（本轮只改 4 关）。路径含推石与叠石，可直接作确定性回放。"
+   "note": "v0.5.2 重做（旧 10 步“先叠后敲”解依赖同排叠石，在 web-demo 禁止叠石档失效）。新解为 9 步：石 A 填入 x=6 坑成桥（步骤 3，石块终点产品坐标 (6,10) 即坑格），步行过坑后把石 B 推到立柱旁 (9,9) 垫脚，再经石面 (9,8)、柱顶 (10,7) 跳到出口 (11,7)。BFS 在 product 与 web-demo 两档求得的最短宏解均为 9；全程无 stack、无顶击。"
   },
   {
    "level_id": "L014",

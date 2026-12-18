@@ -8,7 +8,7 @@
    "origin": "left-top"
   },
   "coordinate": "x 向右、y 向下；角色占 1 格，站在 y+1 的 floor/wall/石块上",
-  "par_ops_source": "v3.3 levels-120.csv（L001–L020），未经修改",
+  "par_ops_source": "v3.3 levels-120.csv（L001–L020）；v0.5.2 重做 L004/L013 以适配禁止同排叠石的实机规则，L004 par 保持 8，L013 par 10→9（两档 BFS 最短解一致）",
   "ruleset": "v0.5-grid-v1：移动 1 格=1 op；低跳（上 1 格 + 前进 1 格）=1 op；推石 1 格=1 op；顶击=1 op；冰石被推后滑行至阻挡；石块可叠；推向已占格且上方空=叠放；下降必须由方向输入显式触发（1 op，无自动掉落）",
   "verification": {
    "zero_skill_zero_item_zero_hint": true,
@@ -31,7 +31,7 @@
    ],
    "note": "机制样例（gdemo）保留重力，不参与 par 复算"
   },
-  "revision": "v0.5.1（L011/L014/L016/L017 石块 y9→y8；par 不变）"
+  "revision": "v0.5.2（重做 L004 为单石两次推到立柱旁垫脚、L013 为推石填坑+第二块石垫脚登柱，移除同排叠石依赖；L004 par=8 不变，L013 par 10→9；product 与 web-demo 两档 BFS 最短解一致）；v0.5.1（L011/L014/L016/L017 石块 y9→y8；par 不变）"
  },
  "levels": [
   {
@@ -195,7 +195,7 @@
   },
   {
    "id": "L004",
-   "name": "叠两层",
+   "name": "两级垫脚",
    "chapter": 1,
    "stage": "S1",
    "grid": [
@@ -231,11 +231,6 @@
      "x": 7,
      "y": 9,
      "material": "normal"
-    },
-    {
-     "x": 8,
-     "y": 9,
-     "material": "normal"
     }
    ],
    "mechanisms": [
@@ -246,11 +241,20 @@
    "limit_steps": null,
    "teaching": "安全沙盒",
    "magnet_preview": false,
-   "goal": "两块石堆成两级台阶，逐级跳到出口",
+   "goal": "把石块连续推到立柱旁当垫脚，借石面与柱顶两级跳上出口",
    "solver": {
     "min_ops": 8,
     "matches_par": true,
     "ruleset": "v0.5-grid-v1"
+   },
+   "revision": {
+    "why": "实机 web-demo 档禁止同排叠石（allowStoneStack:false），旧版两块石堆叠成台阶的第 5 步被硬阻挡。改为只保留 (7,9) 一块石，两次右推到 (9,9)（运行时 (9,2)）贴住 x=10 立柱，再跳上石面 (9,8) 与柱顶出口 (10,7)。",
+    "par_changed": false,
+    "verified_profiles": [
+     "product",
+     "web-demo"
+    ],
+    "min_ops_note": "BFS 宏动作最短解在两档均为 8：4 走 +2 推 +2 跳；formal-replay 字符串序列与旧版相同（6 个 right +2 个 jump-right），但第 5/6 步语义由叠石/推石变为两次普通推石。"
    }
   },
   {
@@ -709,7 +713,7 @@
   },
   {
    "id": "L013",
-   "name": "先叠后敲",
+   "name": "先填后登",
    "chapter": 1,
    "stage": "S2",
    "grid": [
@@ -721,10 +725,10 @@
     "W..................W",
     "W..................W",
     "W..................W",
-    "W..................W",
-    "W..................W",
-    "WFFFFFFFFFF.FFFFFFFW",
-    "W..........F.......W"
+    "W.........F........W",
+    "W.........F........W",
+    "WFFFFFPFFFFFFFFFFFFW",
+    "W.....F............W"
    ],
    "tiles_legend": {
     "F": "floor",
@@ -737,35 +741,45 @@
     "y": 9
    },
    "exit": {
-    "x": 12,
-    "y": 9
+    "x": 11,
+    "y": 7
    },
    "stones": [
     {
-     "x": 11,
+     "x": 5,
      "y": 9,
      "material": "normal"
     },
     {
-     "x": 12,
+     "x": 8,
      "y": 9,
      "material": "normal"
     }
    ],
    "mechanisms": [
-    "M1",
-    "M2"
+    "M1"
    ],
    "target_type": "T1 到达",
-   "par_ops": 10,
+   "par_ops": 9,
    "limit_steps": null,
    "teaching": "无",
    "magnet_preview": false,
-   "goal": "先叠石垫脚，再顶击另一块石，顺序不能反",
+   "goal": "先把左侧石块推入 x=6 的坑中填出通路，再把第二块石推到立柱旁垫脚，逐级跳上高台出口",
    "solver": {
-    "min_ops": 10,
+    "min_ops": 9,
     "matches_par": true,
     "ruleset": "v0.5-grid-v1"
+   },
+   "revision": {
+    "why": "实机 web-demo 档禁止同排叠石，旧版先把 (11,9) 石块叠到 (12,8) 的第 9 步被硬阻挡，且旧井口 x=11 无承托会让玩家坠入底层。重做：x=6 地面开 1 格 P 坑、坑底 y=11 放 F 承托（石块停在坑格内形成桥），x=10 立两级柱；石 A(5,9) 唯一可填坑，石 B(8,9) 推到 (9,9) 后作为垫脚，经石面 (9,8)、柱顶 (10,7) 跳到出口 (11,7)，顺序不可换。",
+    "par_changed": true,
+    "par_old": 10,
+    "par_new": 9,
+    "verified_profiles": [
+     "product",
+     "web-demo"
+    ],
+    "min_ops_note": "BFS 宏动作最短解在两档均为 9：2 走 +1 填坑推 +2 走 +1 垫脚推 +3 跳；不再包含 stack/顶击。"
    }
   },
   {

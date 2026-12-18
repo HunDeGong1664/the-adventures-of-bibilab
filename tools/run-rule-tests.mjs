@@ -16,6 +16,7 @@ const levels = normalizeLevelFile(JSON.parse(source), 'samples.json');
 const formalSource = await readFile(new URL('../assets/level-data/formal.json', import.meta.url), 'utf8');
 const formalLevels = normalizeLevelFile(JSON.parse(formalSource), 'formal.json');
 const productSolutions = JSON.parse(await readFile(new URL('./product-data/solutions-5.json', import.meta.url), 'utf8'));
+const replayFixture = JSON.parse(await readFile(new URL('./formal-replay-paths.json', import.meta.url), 'utf8'));
 const byId = Object.fromEntries(levels.map((level) => [level.id, level]));
 const idle = { left: false, right: false };
 
@@ -397,18 +398,17 @@ test('sample 3 completes: ice fills pit then stone steps reach exit', () => {
   assert.equal(game.snapshot().won, false);
 });
 
-test('L013 product 10-step solution: push/stack wins over well entry and final push wins', () => {
+test('L013 reworked 9-step solution: pit-fill bridge then step stone reaches exit without stacking', () => {
   const solution = productSolutions.levels.find((level) => level.level_id === 'L013');
   const level = formalLevels.find((item) => item.id === 'L013');
   assert.ok(solution && level);
-  assert.equal(solution.actions.length, 10);
-  assert.equal(solution.final_ops, 10);
-  assert.equal(level.parOps, 10);
+  assert.equal(solution.actions.length, 9);
+  assert.equal(solution.final_ops, 9);
+  assert.equal(level.parOps, 9);
   const game = new GameRules();
   game.load(level);
   const right = { left: false, right: true };
-  const productPoint = (point) => ({ x: point.x, y: 11 - point.y });
-  const settle = () => advance(game, 95, idle);
+  const settle = () => advance(game, 200, idle);
   const runAction = (action) => {
     const before = game.snapshot();
     const input = action.action.includes('left')
@@ -420,6 +420,7 @@ test('L013 product 10-step solution: push/stack wins over well entry and final p
       for (let i = 0; i < 60; i++) {
         advance(game, FIXED_STEP_MS, input);
         const state = game.snapshot();
+        if (state.won) break;
         if (wasAirborne && !state.player.airborne) break;
         wasAirborne ||= state.player.airborne;
       }
@@ -434,32 +435,114 @@ test('L013 product 10-step solution: push/stack wins over well entry and final p
     settle();
   };
 
-  for (const action of solution.actions.slice(0, 8)) runAction(action);
+  // Steps 1-3: two walks then push stone A into the x=6 pit.
+  for (const action of solution.actions.slice(0, 3)) runAction(action);
   let state = game.snapshot();
-  assert.deepEqual([state.player.x, state.player.y], [10, 2], 'step 8 start');
-
-  runAction(solution.actions[8]);
-  state = game.snapshot();
-  const step9To = productPoint(solution.actions[8].to);
-  assert.deepEqual([state.player.x, state.player.y], [step9To.x, step9To.y], 'step 9 player stays at vacated well mouth');
+  assert.deepEqual([state.player.x, state.player.y], [5, 2], 'after pit-fill push player stands at runtime (5,2)');
   assert.equal(state.pushes, 1);
-  assert.equal(state.moves, 8);
-  assert.equal(state.stones.length, 2);
-  const movedStone = state.stones.find((item) => item.id === 'L013-stone-1');
-  const stackedStone = state.stones.find((item) => item.id === 'L013-stone-2');
-  assert.deepEqual([movedStone.x, movedStone.y], [12, 3], 'pushed stone mounts the second stone');
-  assert.deepEqual([stackedStone.x, stackedStone.y], [12, 2]);
-  assert.equal(state.player.y, 2, 'no passive player fall before step 10');
+  assert.equal(state.moves, 2);
+  assert.deepEqual(state.filledPits, ['6,1'], 'stone A fills the runtime pit cell (6,1)');
+  assert.deepEqual(
+    [state.stones[0].x, state.stones[0].y],
+    [6, 1],
+    'stone A rests inside the pit cell (product (6,10)), supported by the catcher floor',
+  );
 
-  runAction(solution.actions[9]);
+  // Steps 4-6: cross the bridge (2 walks) and push stone B beside the pillar.
+  for (const action of solution.actions.slice(3, 6)) runAction(action);
   state = game.snapshot();
-  const step10To = productPoint(solution.actions[9].to);
-  assert.deepEqual([state.player.x, state.player.y], [step10To.x, step10To.y], 'step 10 player coordinate');
+  assert.deepEqual([state.player.x, state.player.y], [8, 2], 'after step-stone push player stands at runtime (8,2)');
   assert.equal(state.pushes, 2);
-  assert.equal(state.won, true, 'L013 completes after all 10 product actions');
+  assert.equal(state.moves, 4, 'only the four walks increment moves; pushes do not');
+  assert.deepEqual(
+    [state.stones[1].x, state.stones[1].y],
+    [9, 2],
+    'stone B is positioned at runtime (9,2) next to the x=10 pillar',
+  );
+
+  // Steps 7-9: stone top, pillar top, exit.
+  for (const action of solution.actions.slice(6)) runAction(action);
+  state = game.snapshot();
+  assert.equal(state.won, true, 'L013 completes after all 9 product actions');
   assert.deepEqual([state.player.x, state.player.y], [level.exit.x, level.exit.y]);
-  const finalStone = state.stones.find((item) => item.id === 'L013-stone-2');
-  assert.deepEqual([finalStone.x, finalStone.y], [13, 2]);
+  assert.deepEqual([state.player.x, state.player.y], [11, 4]);
+  assert.equal(state.pushes, 2);
+  assert.equal(state.hits, 0, 'reworked L013 uses no head hit');
+  assert.deepEqual(state.filledPits, ['6,1']);
+  assert.deepEqual(
+    state.stones.map((item) => [item.id, item.x, item.y]),
+    [['L013-stone-1', 6, 1], ['L013-stone-2', 9, 2]],
+  );
+});
+
+test('all 20 formal replay paths win under both product and web-demo rules with no stack events', () => {
+  // Locks the v0.5.2 rework into the rule suite: the shipped web-demo profile
+  // disallows same-row stone stacking, and every authored reachability path
+  // (including reworked L004/L013) must still complete in BOTH profiles.
+  const paths = replayFixture.paths;
+  assert.equal(Object.keys(paths).length, formalLevels.length, 'one replay path per formal level');
+  for (const profileName of ['product', 'web']) {
+    for (const level of formalLevels) {
+      const sequence = paths[level.id];
+      assert.ok(Array.isArray(sequence) && sequence.length > 0, `${level.id}: missing replay path`);
+      const game = profileName === 'web' ? new GameRules(WEB_DEMO_RULES_PROFILE) : new GameRules();
+      game.load(structuredClone(level));
+      const stackEvents = [];
+      const tick = (input) => {
+        game.advance(FIXED_STEP_MS, input);
+        for (const event of game.drainEvents()) {
+          if (event.type === 'stack') stackEvents.push(event);
+        }
+      };
+      const settle = () => { for (let i = 0; i < 12; i++) tick(idle); };
+      const macro = (name) => {
+        settle();
+        const before = game.snapshot();
+        const dir = name.includes('left') ? -1 : name.includes('right') ? 1 : 0;
+        const input = { left: dir < 0, right: dir > 0 };
+        if (name.startsWith('jump')) {
+          game.jump();
+          let wasAirborne = false;
+          for (let i = 0; i < 60; i++) {
+            tick(input);
+            const current = game.snapshot();
+            if (current.won) break;
+            if (wasAirborne && !current.player.airborne) break;
+            wasAirborne ||= current.player.airborne;
+          }
+          settle();
+          return;
+        }
+        if (dir === 0) return;
+        const contact = before.stones.some((stone) => stone.x === before.player.x + dir && stone.y === before.player.y);
+        if (contact) {
+          // Product profile needs the ~150ms charge window; 10 fixed ticks
+          // commit exactly one push. Web profile pushes on the first tick.
+          for (let i = 0; i < 10; i++) tick(input);
+          settle();
+        } else {
+          for (let i = 0; i < 18; i++) {
+            tick(input);
+            const current = game.snapshot();
+            if (current.won) break;
+            if (current.player.x !== before.player.x || current.player.y !== before.player.y) break;
+          }
+          settle();
+        }
+      };
+      for (const name of sequence) {
+        macro(name);
+        if (game.snapshot().won) break;
+      }
+      const state = game.snapshot();
+      assert.equal(
+        state.won,
+        true,
+        `${level.id} [${profileName}]: replay must win; stuck at (${state.player.x},${state.player.y})`,
+      );
+      assert.deepEqual(stackEvents, [], `${level.id} [${profileName}]: curated replay must not rely on stacking`);
+    }
+  }
 });
 
 test('quick direction tap survives same-frame release and walks exactly one cell', () => {

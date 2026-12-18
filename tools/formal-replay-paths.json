@@ -1,5 +1,5 @@
 {
-  "note": "Deterministic reachability smoke paths for the current Cocos rules. These are not claimed to be product BFS shortest solutions or par-equivalent. L014 is covered by a separate explicit three-hit script because repeated well jumps need fixed timing.",
+  "note": "Deterministic reachability smoke paths for the current Cocos rules. These are not claimed to be product BFS shortest solutions or par-equivalent. L014 is covered by a separate explicit three-hit script because repeated well jumps need fixed timing. v0.5.2: L004/L013 were reworked for the no-same-row-stacking web-demo profile; their paths are verified to win under both the PRODUCT and WEB_DEMO profiles (L013 is now 6 rights + 3 jump-rights: pit-fill bridge, step stone, pillar).",
   "paths": {
     "L001": ["right", "jump-right", "right", "right"],
     "L002": ["right", "right", "right", "right", "jump-right", "jump-right"],
@@ -13,7 +13,7 @@
     "L010": ["right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
     "L011": ["right", "right", "right", "right", "right", "jump-right"],
     "L012": ["right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
-    "L013": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "right"],
+    "L013": ["right", "right", "right", "right", "right", "right", "jump-right", "jump-right", "jump-right"],
     "L014": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "jump-right"],
     "L015": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "jump-right", "jump-right"],
     "L016": ["right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "right", "jump-right"],

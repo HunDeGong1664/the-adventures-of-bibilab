@@ -8,7 +8,7 @@
   "formalFile": "formal",
   "productSource": "tools/product-data/levels-v0.5.json",
   "productRuleset": "v0.5-grid-v1：移动 1 格=1 op；低跳（上 1 格 + 前进 1 格）=1 op；推石 1 格=1 op；顶击=1 op；冰石被推后滑行至阻挡；石块可叠；推向已占格且上方空=叠放；下降必须由方向输入显式触发（1 op，无自动掉落）",
-  "notes": "L001–L020 已接入。坐标由产品 left-top/y-down 映射为运行时 bottom-left/y-up；par、目标、limit_steps、石块与地形未改动。L010 magnet_preview 仅为背景标记，不创建磁石实体或交互。",
+  "notes": "L001–L020 已接入。坐标由产品 left-top/y-down 映射为运行时 bottom-left/y-up。v0.5.2 重做 L004/L013 地形与石块：L004 移除同排第二块石（par 8 不变），L013 改为填坑+垫脚（par 10→9），20 关 par 总和 189；其余关卡 par、目标、limit_steps、石块与地形未改动。L010 magnet_preview 仅为背景标记，不创建磁石实体或交互。",
   "formalSlots": [
     {
       "id": "L001",
@@ -137,7 +137,7 @@
       "order": 13,
       "status": "ready",
       "sourceFile": "formal",
-      "parOps": 10,
+      "parOps": 9,
       "magneticPreview": false
     },
     {

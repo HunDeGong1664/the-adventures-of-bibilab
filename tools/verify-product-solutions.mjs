@@ -27,7 +27,9 @@ const levels = normalizeLevelFile(raw, 'formal.json');
 const idle = { left: false, right: false };
 const runtimePoint = (point) => ({ x: point.x, y: 11 - point.y });
 const samePoint = (state, point) => state.player.x === point.x && state.player.y === point.y;
-const expectedPar = { L011: 6, L013: 10, L014: 10, L016: 12, L017: 13 };
+// v0.5.2: L013 reworked from a 10-op stack sequence to a 9-op pit-fill +
+// step-stone sequence; the other four audited levels keep their pars.
+const expectedPar = { L011: 6, L013: 9, L014: 10, L016: 12, L017: 13 };
 const expectedHitPoints = {
   L011: { x: 6, y: 9 },
   L014: { x: 10, y: 9 },
@@ -220,11 +222,13 @@ for (const solution of solutions.levels) {
     hitInParPath: solution.hit_in_par_path,
     headHitsInProductPath: solution.actions.filter((action) => action.action.includes('hit')).length,
     cocosHits: finalState.hits,
+    finalStones: finalState.stones.map((stone) => ({ id: stone.id, x: stone.x, y: stone.y, material: stone.material })),
+    filledPits: [...finalState.filledPits],
     actionRows,
   });
 }
 
-console.log('PRODUCT PAR CHECK: all 5 final_ops == par_ops (6/10/10/12/13).');
+console.log('PRODUCT PAR CHECK: all 5 final_ops == par_ops (6/9/10/12/13; L013 changed 10→9 in v0.5.2).');
 for (const result of results) {
   const status = result.cocosCompleted ? 'PASS' : 'DIVERGED';
   console.log(`${status} ${result.id}: product final_ops=${result.finalOps}, par=${result.par}, Cocos acceptedOps=${result.acceptedOps}, won=${result.cocosCompleted}`);
@@ -252,15 +256,38 @@ for (const id of ['L011', 'L014', 'L016', 'L017']) {
   assert.deepEqual(result.productHitPoint, expectedHitPoints[id]);
   assert.equal(result.cocosHits, 0, `${id}: product par path contains no head hit`);
 }
-assert.equal(byId.L013.cocosCompleted, true, 'L013: full 10-action product sequence must complete');
-assert.equal(byId.L013.acceptedOps, 10);
+// v0.5.2 L013: no-same-row-stacking rework. The 9-op product sequence is a
+// pit-fill bridge (stone A into the x=6 pit) followed by a step-stone push
+// (stone B beside the x=10 pillar) and three jumps. It must contain neither
+// a stack action nor a head hit, and it must win at the new exit (11,7).
+assert.equal(byId.L013.cocosCompleted, true, 'L013: full 9-action pit-fill + step sequence must complete');
+assert.equal(byId.L013.acceptedOps, 9);
 assert.equal(byId.L013.divergence, null);
-assert.equal(byId.L013.actionRows[8].action, 'push_stack_right');
-assert.equal(byId.L013.actionRows[8].pushDelta, 1);
+assert.equal(byId.L013.actionRows.length, 9);
+assert.deepEqual(
+  byId.L013.actionRows.map((row) => row.action),
+  ['walk_right', 'walk_right', 'push_right', 'walk_right', 'walk_right', 'push_right', 'jump_right', 'jump_right', 'jump_right'],
+  'L013: curated action shape',
+);
+assert.equal(byId.L013.actionRows[2].action, 'push_right');
+assert.equal(byId.L013.actionRows[2].pushDelta, 1, 'L013 step 3 fills the pit with one push');
+assert.equal(byId.L013.actionRows[2].matches, true);
+assert.equal(byId.L013.actionRows[5].action, 'push_right');
+assert.equal(byId.L013.actionRows[5].pushDelta, 1, 'L013 step 6 positions the step stone');
+assert.equal(byId.L013.actionRows[5].matches, true);
+assert.equal(byId.L013.actionRows[8].action, 'jump_right');
 assert.equal(byId.L013.actionRows[8].matches, true);
-assert.equal(byId.L013.actionRows[9].action, 'push_right');
-assert.equal(byId.L013.actionRows[9].pushDelta, 1);
-assert.equal(byId.L013.actionRows[9].matches, true);
+assert.equal(byId.L013.headHitsInProductPath, 0, 'L013 no longer uses a head hit');
+assert.equal(byId.L013.cocosHits, 0);
+assert.equal(byId.L013.hitReachableByMetadata, false);
+assert.equal(byId.L013.hitInParPath, false);
+assert.equal(byId.L013.wellOpen, false, 'reworked L013 has no open head-hit well at exit.x-1');
+assert.deepEqual(byId.L013.filledPits, ['6,1'], 'L013: exactly the runtime pit cell (6,1) is filled');
+assert.deepEqual(
+  byId.L013.finalStones.map((stone) => [stone.x, stone.y]),
+  [[6, 1], [9, 2]],
+  'L013: stone A rests inside the pit cell, stone B beside the pillar',
+);
 
 // v0.5.1 optional head-hit probes, deliberately outside the par sequence.
 // Walk to the authored hit tile, jump in place once, and verify material-only
@@ -321,7 +348,8 @@ const report = {
   generatedFrom: 'tools/product-data/solutions-5.json',
   coordinateMapping: 'runtimeY=11-productY',
   opDefinition: 'one accepted product action = 1 op; passive player/stone gravity after settlement = 0 op',
-  productParUnchanged: true,
+  productParUnchanged: false,
+  parChangesInV052: { L013: { from: 10, to: 9, reason: 'reworked for no-same-row-stacking web-demo profile' } },
   results,
   headHitProbes,
 };

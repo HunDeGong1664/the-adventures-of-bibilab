@@ -22,7 +22,8 @@ const rows = source.levels.map((level) => {
   return level.grid.map((row) => row
     .replaceAll('F', '#')
     .replaceAll('W', 'X')
-    // Product v0.5 has no P tiles. P→V preserves its documented pit meaning.
+    // P is the product-source pit char (used by reworked L013); P→V preserves
+    // its documented pit meaning in the formal schema.
     .replaceAll('P', 'V'));
 });
 
@@ -33,7 +34,9 @@ const formalLevels = source.levels.map((level, index) => {
   assert.equal(level.limit_steps, null, `${level.id}: v0.5 is unlimited steps`);
   assert.equal(level.solver.matches_par, true);
   assert.equal(level.solver.min_ops, level.par_ops);
-  assert.equal(level.par_ops, [4, 6, 7, 8, 9, 10, 11, 6, 12, 10, 6, 8, 10, 10, 11, 12, 13, 7, 14, 16][index]);
+  // v0.5.2: L004 stays 8 (single stone, same macro length); L013 10→9 after
+  // the no-stacking rework (pit-fill bridge + step stone to the pillar).
+  assert.equal(level.par_ops, [4, 6, 7, 8, 9, 10, 11, 6, 12, 10, 6, 8, 9, 10, 11, 12, 13, 7, 14, 16][index]);
   assert.equal(level.magnet_preview, level.id === 'L010');
 
   return {
@@ -99,7 +102,7 @@ const manifest = {
   formalFile: 'formal',
   productSource: 'tools/product-data/levels-v0.5.json',
   productRuleset: source.meta.ruleset,
-  notes: 'L001–L020 已接入。坐标由产品 left-top/y-down 映射为运行时 bottom-left/y-up；par、目标、limit_steps、石块与地形未改动。L010 magnet_preview 仅为背景标记，不创建磁石实体或交互。',
+  notes: 'L001–L020 已接入。坐标由产品 left-top/y-down 映射为运行时 bottom-left/y-up。v0.5.2 重做 L004/L013 地形与石块：L004 移除同排第二块石（par 8 不变），L013 改为填坑+垫脚（par 10→9），20 关 par 总和 189；其余关卡 par、目标、limit_steps、石块与地形未改动。L010 magnet_preview 仅为背景标记，不创建磁石实体或交互。',
   formalSlots: formalLevels.map((level, index) => ({
     id: level.id,
     levelId: level.id,
