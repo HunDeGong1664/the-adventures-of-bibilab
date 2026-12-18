@@ -99,19 +99,29 @@ export class GridRenderer {
   private lastEventId = 0;
   private bumpMs = 0;
   /**
-   * Constant presentation glide speed in cells/second. The web-demo profile
-   * matches it to the 210ms grid cadence, so one committed cell is covered in
-   * exactly one cadence: motion reads as uniform continuous sliding instead of
-   * a fast exponential lunge followed by a pause.
+   * Ordinary walking glide speed in cells/second. The web-demo profile matches
+   * it to the 240ms grid cadence, so one committed cell is covered in one walk
+   * cadence instead of lunging and waiting.
    */
-  private glideCellsPerSecond = 1000 / 210;
+  private glideCellsPerSecond = 1000 / 240;
+  /** Pushed stones/players use the slower push cadence to convey weight. */
+  private pushGlideCellsPerSecond = 1000 / 480;
+  private playerGlideCellsPerSecond = this.glideCellsPerSecond;
   /** Ice resolves a full slide in one logic tick; its visual catches up fast. */
   private iceGlideCellsPerSecond = 1000 / FEEL.iceSlideIntervalMs;
   private playerSnapped = false;
+  private renderedPushes = 0;
+  private renderedMoves = 0;
 
   setGlideSpeed(cellsPerSecond: number): void {
     if (Number.isFinite(cellsPerSecond) && cellsPerSecond > 0) {
       this.glideCellsPerSecond = cellsPerSecond;
+    }
+  }
+
+  setPushGlideSpeed(cellsPerSecond: number): void {
+    if (Number.isFinite(cellsPerSecond) && cellsPerSecond > 0) {
+      this.pushGlideCellsPerSecond = cellsPerSecond;
     }
   }
 
@@ -226,21 +236,32 @@ export class GridRenderer {
     this.level = level;
     this.lastEventId = 0;
     this.bumpMs = 0;
-    this.displayedPlayer.set(0, 0, 0);
-    this.playerSnapped = false;
+    this.renderedPushes = 0;
+    this.renderedMoves = 0;
+    this.playerGlideCellsPerSecond = this.glideCellsPerSecond;
+    // Snap directly to the new spawn. A stale pre-transition state must never
+    // glide this position from the previous level's exit into the new level.
+    const spawn = level.player ?? { x: 0, y: 0 };
+    const spawnFoot = this.cellFoot(spawn.x, spawn.y);
+    this.displayedPlayer.set(spawnFoot);
+    this.playerSnapped = true;
+    this.playerNode.setPosition(spawnFoot);
     this.stonePositions.clear();
     this.stones.clear();
     this.stoneLayer.removeAllChildren();
-    for (const spawn of level.stones) {
-      const node = makeNode(`stone-${spawn.id}`, this.stoneLayer);
+    for (const stoneSpawn of level.stones) {
+      const node = makeNode(`stone-${stoneSpawn.id}`, this.stoneLayer);
       const body = node.addComponent(Graphics);
       const labelNode = makeNode('material-label', node);
       const text = labelNode.addComponent(Label);
       text.fontSize = 15;
       text.lineHeight = 18;
       text.color = new Color(24, 35, 40, 235);
-      const visual: StoneVisual = { id: spawn.id, node, body, label: text };
-      this.stones.set(spawn.id, visual);
+      const spawnCenter = this.cellCenter(stoneSpawn.x, stoneSpawn.y);
+      node.setPosition(spawnCenter);
+      this.stonePositions.set(stoneSpawn.id, spawnCenter.clone());
+      const visual: StoneVisual = { id: stoneSpawn.id, node, body, label: text };
+      this.stones.set(stoneSpawn.id, visual);
     }
     this.rebuildTiles();
   }
@@ -465,12 +486,15 @@ export class GridRenderer {
         this.stonePositions.set(stone.id, target.clone());
         visual.node.setPosition(target);
       } else {
-        // Constant-speed glide: pushed stones move a uniform number of pixels
-        // per frame instead of snapping/lunging per cell. Ice uses its faster
-        // slide cadence so a multi-cell slide reads as one quick glide to stop.
+        // Horizontal committed pushes use the slower push glide so the stone
+        // and player stay visually attached for the full 480ms push cadence.
+        // Vertical settling and ice slides retain their own faster motion.
+        const horizontalPush = Math.abs(target.x - previous.x) > 0.001;
         const stoneSpeed = stone.material === 'ice'
           ? this.iceGlideCellsPerSecond
-          : this.glideCellsPerSecond;
+          : horizontalPush
+            ? this.pushGlideCellsPerSecond
+            : this.glideCellsPerSecond;
         this.glideToward(previous, target, dtMs, stoneSpeed);
         visual.node.setPosition(previous);
       }
@@ -509,6 +533,11 @@ export class GridRenderer {
     }
 
     const player = state.player;
+    if (state.pushes !== this.renderedPushes) {
+      this.playerGlideCellsPerSecond = this.pushGlideCellsPerSecond;
+    } else if (state.moves !== this.renderedMoves) {
+      this.playerGlideCellsPerSecond = this.glideCellsPerSecond;
+    }
     // Ground-space glide stays horizontal/uniform; the jump arc is added on
     // top directly because jumpHeight is already a smooth parabola in state.
     const groundTarget = this.cellFoot(player.x, player.y);
@@ -516,7 +545,7 @@ export class GridRenderer {
       this.displayedPlayer.set(groundTarget);
       this.playerSnapped = true;
     } else {
-      this.glideToward(this.displayedPlayer, groundTarget, dtMs);
+      this.glideToward(this.displayedPlayer, groundTarget, dtMs, this.playerGlideCellsPerSecond);
     }
     this.playerNode.setPosition(
       this.displayedPlayer.x,
@@ -532,6 +561,8 @@ export class GridRenderer {
       this.bumpMs = 120;
     }
     if (this.bumpMs > 0) this.bumpMs = Math.max(0, this.bumpMs - dtMs);
+    this.renderedPushes = state.pushes;
+    this.renderedMoves = state.moves;
     this.drawExit(this.level.exit!, state.won, time);
   }
 

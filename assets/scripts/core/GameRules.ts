@@ -411,9 +411,22 @@ export class GameRules {
       this.push = this.emptyPush();
       this.push.direction = dir;
       this.push.stoneId = stone.id;
-      // The web-demo profile pushes immediately on contact, so the first
-      // sustained tick is already ready; later pushes wait on the cadence.
-      if (this.profile.id === 'web-demo') this.push.lastStepMs = this.profile.pushRepeatMs;
+      if (this.profile.id === 'web-demo') {
+        if (freshDirection || input.pressEdge === dir) {
+          // A fresh press that starts in physical/logical contact is immediate.
+          this.push.lastStepMs = this.profile.pushRepeatMs;
+        } else {
+          // A held direction has just walked into the stone. Preload only the
+          // ordinary walk glide window, then wait for the slower push cadence.
+          // Otherwise the next 60Hz tick commits a push while the renderer is
+          // still gliding the player towards the adjacent contact cell, which
+          // looks like the stone starts moving from more than one cell away.
+          this.push.lastStepMs = Math.max(
+            0,
+            this.profile.pushRepeatMs - this.profile.stepIntervalMs,
+          );
+        }
+      }
     }
     this.push.rewinding = false;
 
@@ -463,8 +476,12 @@ export class GameRules {
     if (!firstPushReady || !repeatReady) return;
     if (this.tryPush(stone, dir)) {
       this.push.lastStepMs = 0;
+    } else if (this.profile.id === 'web-demo') {
+      // WEB_DEMO uses the slower weighted-push cadence; a blocked contact
+      // should not reattempt on every 60Hz tick.
+      this.push.lastStepMs = 0;
     } else {
-      // While blocked, retry only once per cadence instead of every tick.
+      // Preserve the product audit profile's established blocked retry rhythm.
       this.push.lastStepMs = this.profile.pushRepeatMs;
     }
   }

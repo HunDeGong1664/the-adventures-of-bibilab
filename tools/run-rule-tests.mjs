@@ -263,7 +263,11 @@ test('pushing a stone into another stone stacks it one cell higher', () => {
   assert.deepEqual([stone(game, 'step').x, stone(game, 'step').y], [6, 1]);
 });
 
-test('web-demo push starts immediately and repeats on the steady cadence', () => {
+test('web-demo push starts immediately for fresh contact and repeats at half walk speed', () => {
+  assert.equal(WEB_DEMO_RULES_PROFILE.stepIntervalMs, 240);
+  assert.equal(WEB_DEMO_RULES_PROFILE.pushRepeatMs, 480);
+  assert.equal(WEB_DEMO_RULES_PROFILE.glideCellsPerSecond, 1000 / 240);
+  assert.equal(WEB_DEMO_RULES_PROFILE.pushGlideCellsPerSecond, 1000 / 480);
   // Flat corridor (x=3..5 over continuous ground at y=0): unlike sample 1's
   // pit-side base stone, this box stays pushable horizontally cell by cell.
   const game = webRules(0, (level) => {
@@ -272,21 +276,45 @@ test('web-demo push starts immediately and repeats on the steady cadence', () =>
     level.exit = { x: 18, y: 1 };
     level.objective = { type: 'exit-only' };
   });
-  // First fixed tick already pushes (no 150ms charge): stone and player move
-  // together by one cell, which the renderer then glides between smoothly.
+  // A fresh press that starts adjacent pushes on the first fixed tick. The
+  // renderer then glides both player and stone over the slower 480ms cadence.
   hold(game, 1, FIXED_STEP_MS);
   assert.equal(stone(game, 'box').x, 4);
   assert.equal(game.snapshot().player.x, 3);
   assert.equal(game.snapshot().pushes, 1);
-  // Faster than the 210ms cadence must not produce a second lunging step.
-  hold(game, 1, 150);
+  // Faster than the 480ms push cadence must not produce a second lunging step.
+  hold(game, 1, 420);
   assert.equal(stone(game, 'box').x, 4);
   assert.equal(game.snapshot().pushes, 1);
-  // Crossing the cadence commits the next even push.
-  hold(game, 1, 70);
+  // Crossing the half-speed cadence commits the next heavy push.
+  hold(game, 1, 80);
   assert.equal(stone(game, 'box').x, 5);
   assert.equal(game.snapshot().player.x, 4);
   assert.equal(game.snapshot().pushes, 2);
+});
+
+test('web-demo held walk into contact waits for visual contact before pushing', () => {
+  // Player starts two cells left of the box: x5 -> empty x6 -> stone x7.
+  const game = webRules(0, (level) => {
+    level.player = { x: 5, y: 1 };
+    level.stones = [{ id: 'box', x: 7, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  // The fresh press walks into the adjacent contact cell; the box must not
+  // move on the next 60Hz tick while the player sprite is still gliding there.
+  hold(game, 1, FIXED_STEP_MS);
+  assert.equal(game.snapshot().player.x, 6);
+  assert.equal(stone(game, 'box').x, 7);
+  assert.equal(game.snapshot().pushes, 0);
+  hold(game, 1, 180);
+  assert.equal(game.snapshot().player.x, 6);
+  assert.equal(stone(game, 'box').x, 7, 'contact push waits for the walk glide + push rhythm');
+  assert.equal(game.snapshot().pushes, 0);
+  hold(game, 1, 100);
+  assert.equal(stone(game, 'box').x, 8);
+  assert.equal(game.snapshot().player.x, 7);
+  assert.equal(game.snapshot().pushes, 1);
 });
 
 test('web-demo push never mounts a same-row stone onto another stone', () => {
@@ -307,7 +335,7 @@ test('web-demo push never mounts a same-row stone onto another stone', () => {
   assert.deepEqual(game.chargeView(), { value: 0, phase: 'idle', holdMs: 0 });
 });
 
-test('web-demo walking uses the slower even 210ms cadence', () => {
+test('web-demo walking uses the slower even 240ms cadence', () => {
   const game = webRules(0, (level) => {
     level.player = { x: 2, y: 1 };
     level.stones = [];
@@ -317,9 +345,9 @@ test('web-demo walking uses the slower even 210ms cadence', () => {
   hold(game, 1, FIXED_STEP_MS);
   assert.equal(game.snapshot().player.x, 3, 'fresh press steps at once');
   hold(game, 1, 150);
-  assert.equal(game.snapshot().player.x, 3, 'next cell waits for the cadence');
-  hold(game, 1, 70);
-  assert.equal(game.snapshot().player.x, 4, 'held direction continues at constant speed');
+  assert.equal(game.snapshot().player.x, 3, 'next cell waits for the slower cadence');
+  hold(game, 1, 110);
+  assert.equal(game.snapshot().player.x, 4, 'held direction continues at the new constant speed');
 });
 
 test('web-demo ice stone still slides to the end blocker after one push', () => {

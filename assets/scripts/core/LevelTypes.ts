@@ -241,8 +241,10 @@ export interface RulesProfile {
   pushSuccessLockMs: number;
   /** Whether a side push may mount a stone on top of another stone. */
   allowStoneStack: boolean;
-  /** Renderer glide speed in cells per second; matches the grid rhythm. */
+  /** Renderer glide speed for ordinary walking in cells per second. */
   glideCellsPerSecond: number;
+  /** Renderer glide speed while a committed push moves the player/stone. */
+  pushGlideCellsPerSecond: number;
 }
 
 export const PRODUCT_RULES_PROFILE: RulesProfile = {
@@ -253,17 +255,21 @@ export const PRODUCT_RULES_PROFILE: RulesProfile = {
   pushSuccessLockMs: FEEL.successfulPushReleaseMs,
   allowStoneStack: true,
   glideCellsPerSecond: 1000 / FEEL.walkIntervalMs,
+  pushGlideCellsPerSecond: 1000 / FEEL.pushHoldMs,
 };
 
 export const WEB_DEMO_RULES_PROFILE: RulesProfile = {
   id: 'web-demo',
-  // ~4.8 cells/s: deliberately slower and even instead of a fast 150ms lunge.
-  stepIntervalMs: 210,
+  // 210ms → 240ms lowers walking speed from 4.76 to 4.17 cells/s (-12.5%).
+  stepIntervalMs: 240,
   pushActivateMs: 0,
-  pushRepeatMs: 210,
+  // A pushed cell takes 480ms: half the new walking speed, giving the stone
+  // visible weight/contact resistance instead of matching walking cadence.
+  pushRepeatMs: 480,
   pushSuccessLockMs: 0,
   allowStoneStack: false,
-  glideCellsPerSecond: 1000 / 210,
+  glideCellsPerSecond: 1000 / 240,
+  pushGlideCellsPerSecond: 1000 / 480,
 };
 
 export function cellKey(x: number, y: number): string {

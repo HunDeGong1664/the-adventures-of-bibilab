@@ -94,6 +94,7 @@ export class GameMain extends Component {
     this.renderer = new GridRenderer(this.node);
     this.renderer.setQuality(quality === 'high');
     this.renderer.setGlideSpeed(WEB_DEMO_RULES_PROFILE.glideCellsPerSecond);
+    this.renderer.setPushGlideSpeed(WEB_DEMO_RULES_PROFILE.pushGlideCellsPerSecond);
 
     this.titleLabel = makeLabel(this.node, 'hud-title', 0, 335, 520, 24);
     this.statusLabel = makeLabel(this.node, 'hud-status', 0, 309, 820, 18);
@@ -441,6 +442,11 @@ export class GameMain extends Component {
       console.log(`[Bibilab] level transition complete: ${this.levelIndex + 1} → ${this.levelIndex + 2}`);
       this.loadLevel(this.levelIndex + 1);
     });
+    // The transition callback can load the next level inside flow.update. The
+    // pre-update `state` still contains the completed/old level, so never feed
+    // it to the renderer after loadLevel: that interpolates from the old exit
+    // to the new spawn and creates the visible “ghost” return flight.
+    state = this.rules.snapshot();
     this.controls.setInputLocked(this.flowView.inputLocked || this.flowView.phase === 'completed');
     this.controls.setUtilityLocked(this.flowView.phase === 'transition' || this.flowView.phase === 'loading');
     this.controls.setNextEnabled(this.flow.canManualNext);
