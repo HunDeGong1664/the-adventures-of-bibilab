@@ -8,6 +8,7 @@ import {
   Vec3,
 } from 'cc';
 import { Cell, FEEL, LevelData, WorldState } from '../core/LevelTypes';
+import { advanceGlideScalar, playerGroundBaselineY } from '../core/ViewMotion';
 import { calculateBoardLayout, CenterRect } from '../ui/ViewportLayout';
 
 interface StoneVisual {
@@ -120,12 +121,12 @@ export class GridRenderer {
   private bumpMs = 0;
   /**
    * Ordinary walking glide speed in cells/second. The web-demo profile matches
-   * it to the 240ms grid cadence, so one committed cell is covered in one walk
-   * cadence instead of lunging and waiting.
+   * it to the 267ms grid cadence (3.75 cells/s), so one committed cell is
+   * covered in one walk cadence instead of lunging and waiting.
    */
-  private glideCellsPerSecond = 1000 / 240;
-  /** Pushed stones/players use the slower push cadence to convey weight. */
-  private pushGlideCellsPerSecond = 1000 / 480;
+  private glideCellsPerSecond = 1000 / 267;
+  /** Pushed stones/players use the slower 534ms push cadence to convey weight. */
+  private pushGlideCellsPerSecond = 1000 / 534;
   private playerGlideCellsPerSecond = this.glideCellsPerSecond;
   /** Ice resolves a full slide in one logic tick; its visual catches up fast. */
   private iceGlideCellsPerSecond = 1000 / FEEL.iceSlideIntervalMs;
@@ -799,7 +800,7 @@ export class GridRenderer {
         visual.node.setPosition(target);
       } else {
         // Horizontal committed pushes use the slower push glide so the stone
-        // and player stay visually attached for the full 480ms push cadence.
+        // and player stay visually attached for the full 534ms push cadence.
         // Vertical settling and ice slides retain their own faster motion.
         const horizontalPush = Math.abs(target.x - previous.x) > 0.001;
         const stoneSpeed = stone.material === 'ice'
@@ -914,16 +915,26 @@ export class GridRenderer {
     } else if (state.moves !== this.renderedMoves) {
       this.playerGlideCellsPerSecond = this.glideCellsPerSecond;
     }
-    // Ground-space glide stays horizontal/uniform; the jump arc is added on
-    // top directly because jumpHeight is already a smooth parabola in state.
-    const groundTarget = this.cellFoot(player.x, player.y);
+    // Horizontal motion glides between discrete logical cells; the vertical
+    // baseline tracks jump progress / the committed cell immediately. Smoothing
+    // Y here previously made a landed cat slide up stone tops and exit daises
+    // as if climbing an invisible slow slope. jumpHeight stays a parabola added
+    // on top, so while airborne the baseline already arrives at landing height.
+    const targetFootX = this.cellFoot(player.x, player.y).x;
+    const baselineFootY = playerGroundBaselineY(player) * this.cellSize;
     const visualMoving = this.playerSnapped
-      && Math.hypot(groundTarget.x - this.displayedPlayer.x, groundTarget.y - this.displayedPlayer.y) > 0.001;
+      && Math.abs(targetFootX - this.displayedPlayer.x) > 0.001;
     if (!this.playerSnapped) {
-      this.displayedPlayer.set(groundTarget);
+      this.displayedPlayer.set(targetFootX, baselineFootY, 0);
       this.playerSnapped = true;
     } else {
-      this.glideToward(this.displayedPlayer, groundTarget, dtMs, this.playerGlideCellsPerSecond);
+      this.displayedPlayer.x = advanceGlideScalar(
+        this.displayedPlayer.x,
+        targetFootX,
+        dtMs,
+        this.playerGlideCellsPerSecond * this.cellSize,
+      );
+      this.displayedPlayer.y = baselineFootY;
     }
     if (visualMoving) this.walkAnimMs += Math.min(dtMs, 50);
     else this.walkAnimMs = 0;

@@ -260,16 +260,17 @@ export const PRODUCT_RULES_PROFILE: RulesProfile = {
 
 export const WEB_DEMO_RULES_PROFILE: RulesProfile = {
   id: 'web-demo',
-  // 210ms → 240ms lowers walking speed from 4.76 to 4.17 cells/s (-12.5%).
-  stepIntervalMs: 240,
+  // Play-test round 3: 240ms → 267ms lowers walking speed from 4.17 to
+  // 3.75 cells/s (speed x0.9, another -10%).
+  stepIntervalMs: 267,
   pushActivateMs: 0,
-  // A pushed cell takes 480ms: half the new walking speed, giving the stone
-  // visible weight/contact resistance instead of matching walking cadence.
-  pushRepeatMs: 480,
+  // A pushed cell takes 534ms: exactly half the new walking speed, giving the
+  // stone visible weight/contact resistance instead of matching walking cadence.
+  pushRepeatMs: 534,
   pushSuccessLockMs: 0,
   allowStoneStack: false,
-  glideCellsPerSecond: 1000 / 240,
-  pushGlideCellsPerSecond: 1000 / 480,
+  glideCellsPerSecond: 1000 / 267,
+  pushGlideCellsPerSecond: 1000 / 534,
 };
 
 export function cellKey(x: number, y: number): string {

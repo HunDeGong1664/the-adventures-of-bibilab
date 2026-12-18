@@ -9,6 +9,7 @@ const { normalizeLevel, normalizeLevelFile } = require('../.tmp/rules/core/Level
 const { GameRules } = require('../.tmp/rules/core/GameRules.js');
 const { FIXED_STEP_MS, DirectionInputBuffer, FEEL, WEB_DEMO_RULES_PROFILE } = require('../.tmp/rules/core/LevelTypes.js');
 const { LevelFlow, LEVEL_WIN_TRANSITION_MS } = require('../.tmp/rules/core/LevelFlow.js');
+const { playerGroundBaselineY, advanceGlideScalar } = require('../.tmp/rules/core/ViewMotion.js');
 const { calculateBoardLayout, calculateControlLayout, THUMB_TOUCH_SCALE, DESIGN_WIDTH, DESIGN_HEIGHT } = require('../.tmp/rules/ui/ViewportLayout.js');
 
 const source = await readFile(new URL('./test-data/samples.json', import.meta.url), 'utf8');
@@ -264,10 +265,10 @@ test('pushing a stone into another stone stacks it one cell higher', () => {
 });
 
 test('web-demo push starts immediately for fresh contact and repeats at half walk speed', () => {
-  assert.equal(WEB_DEMO_RULES_PROFILE.stepIntervalMs, 240);
-  assert.equal(WEB_DEMO_RULES_PROFILE.pushRepeatMs, 480);
-  assert.equal(WEB_DEMO_RULES_PROFILE.glideCellsPerSecond, 1000 / 240);
-  assert.equal(WEB_DEMO_RULES_PROFILE.pushGlideCellsPerSecond, 1000 / 480);
+  assert.equal(WEB_DEMO_RULES_PROFILE.stepIntervalMs, 267);
+  assert.equal(WEB_DEMO_RULES_PROFILE.pushRepeatMs, 534);
+  assert.equal(WEB_DEMO_RULES_PROFILE.glideCellsPerSecond, 1000 / 267);
+  assert.equal(WEB_DEMO_RULES_PROFILE.pushGlideCellsPerSecond, 1000 / 534);
   // Flat corridor (x=3..5 over continuous ground at y=0): unlike sample 1's
   // pit-side base stone, this box stays pushable horizontally cell by cell.
   const game = webRules(0, (level) => {
@@ -277,17 +278,18 @@ test('web-demo push starts immediately for fresh contact and repeats at half wal
     level.objective = { type: 'exit-only' };
   });
   // A fresh press that starts adjacent pushes on the first fixed tick. The
-  // renderer then glides both player and stone over the slower 480ms cadence.
+  // renderer then glides both player and stone over the slower 534ms cadence.
   hold(game, 1, FIXED_STEP_MS);
   assert.equal(stone(game, 'box').x, 4);
   assert.equal(game.snapshot().player.x, 3);
   assert.equal(game.snapshot().pushes, 1);
-  // Faster than the 480ms push cadence must not produce a second lunging step.
+  // Faster than the 534ms push cadence must not produce a second lunging step.
   hold(game, 1, 420);
   assert.equal(stone(game, 'box').x, 4);
   assert.equal(game.snapshot().pushes, 1);
-  // Crossing the half-speed cadence commits the next heavy push.
-  hold(game, 1, 80);
+  // Crossing the half-speed cadence commits the next heavy push (420 + 130ms
+  // of 60Hz slices lands just past the 534ms threshold).
+  hold(game, 1, 130);
   assert.equal(stone(game, 'box').x, 5);
   assert.equal(game.snapshot().player.x, 4);
   assert.equal(game.snapshot().pushes, 2);
@@ -335,7 +337,7 @@ test('web-demo push never mounts a same-row stone onto another stone', () => {
   assert.deepEqual(game.chargeView(), { value: 0, phase: 'idle', holdMs: 0 });
 });
 
-test('web-demo walking uses the slower even 240ms cadence', () => {
+test('web-demo walking uses the slower even 267ms cadence', () => {
   const game = webRules(0, (level) => {
     level.player = { x: 2, y: 1 };
     level.stones = [];
@@ -344,10 +346,116 @@ test('web-demo walking uses the slower even 240ms cadence', () => {
   });
   hold(game, 1, FIXED_STEP_MS);
   assert.equal(game.snapshot().player.x, 3, 'fresh press steps at once');
-  hold(game, 1, 150);
+  hold(game, 1, 200);
   assert.equal(game.snapshot().player.x, 3, 'next cell waits for the slower cadence');
-  hold(game, 1, 110);
+  hold(game, 1, 100);
   assert.equal(game.snapshot().player.x, 4, 'held direction continues at the new constant speed');
+});
+
+test('web-demo landing on a stone top stays grounded through long idle ticks', () => {
+  // Regression for "jumping onto a stone top / exit dais does not stick":
+  // the fixed-step rules must commit the landing cell and never drift off it.
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  game.jump();
+  let wasAirborne = false;
+  let landed = false;
+  for (let i = 0; i < 60; i++) {
+    advance(game, FIXED_STEP_MS, { left: false, right: true });
+    const player = game.snapshot().player;
+    if (wasAirborne && !player.airborne) {
+      landed = true;
+      break;
+    }
+    wasAirborne ||= player.airborne;
+  }
+  assert.equal(landed, true, 'jump-right lands on the adjacent stone');
+  let player = game.snapshot().player;
+  assert.deepEqual([player.x, player.y], [3, 2], 'player stands on the stone top cell');
+  assert.equal(player.airborne, false);
+  const pushes = game.snapshot().pushes;
+  // Two seconds of idle fixed steps: no gravity/support settle may move it.
+  for (let i = 0; i < 120; i++) advance(game, FIXED_STEP_MS, idle);
+  player = game.snapshot().player;
+  assert.deepEqual([player.x, player.y], [3, 2], 'idle standing position is stable');
+  assert.equal(player.airborne, false, 'grounded flag stays stable');
+  assert.equal(game.snapshot().pushes, pushes, 'idle creates no pushes');
+});
+
+test('stone-top render baseline commits immediately and never drifts under interpolation', () => {
+  // Locks the renderer contract implemented in ViewMotion: horizontal X is
+  // glide-smoothed, but the vertical foot baseline tracks jump progress and
+  // the committed landing Y exactly. The old 2D glideToward smoothed Y too,
+  // so after landing the sprite kept sliding upward like climbing a slope.
+  const cellSize = 40;
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  game.jump();
+  let wasAirborne = false;
+  let landingTick = -1;
+  const baselines = [];
+  for (let i = 0; i < 60; i++) {
+    advance(game, FIXED_STEP_MS, { left: false, right: true });
+    const player = game.snapshot().player;
+    baselines.push({ airborne: player.airborne, baseline: playerGroundBaselineY(player) });
+    if (wasAirborne && !player.airborne) {
+      landingTick = i;
+      break;
+    }
+    wasAirborne ||= player.airborne;
+  }
+  assert.ok(landingTick >= 0, 'the jump reaches its landing tick');
+  for (const sample of baselines.slice(landingTick)) {
+    assert.equal(sample.airborne, false);
+    assert.equal(sample.baseline, 2, 'first grounded render baseline is the stone-top Y');
+  }
+
+  // Replay the renderer per-frame update after landing: X may still be gliding
+  // from the old cell, but Y must be exactly 2*cellSize on every frame, across
+  // normal 60Hz frames and hitch-sized dt values.
+  const targetFootX = (3 + 0.5) * cellSize;
+  let viewX = (2 + 0.5) * cellSize;
+  const frameDts = [16.667, 16.667, 8.333, 33.333, 50, 100, 16.667];
+  for (let frame = 0; frame < 180; frame++) {
+    const dtMs = frameDts[frame % frameDts.length];
+    viewX = advanceGlideScalar(
+      viewX,
+      targetFootX,
+      dtMs,
+      WEB_DEMO_RULES_PROFILE.glideCellsPerSecond * cellSize,
+    );
+    const viewY = playerGroundBaselineY(game.snapshot().player) * cellSize;
+    assert.equal(viewY, 2 * cellSize, `frame ${frame}: vertical baseline never interpolates/drifts`);
+  }
+  assert.equal(viewX, targetFootX, 'horizontal glide converges exactly with no residue or overshoot');
+
+  // During the flight the baseline travels with jump progress and is already
+  // within one fixed tick of the landing height when the arc ends, so snapping
+  // to the committed Y at landing cannot pop the sprite upward.
+  const flight = {
+    y: 1,
+    airborne: true,
+    jumpElapsedMs: 0,
+    jumpDurationMs: FEEL.jumpDurationMs,
+    jumpStartY: 1,
+    landingY: 2,
+  };
+  assert.equal(playerGroundBaselineY({ ...flight, jumpElapsedMs: 0 }), 1);
+  assert.ok(Math.abs(playerGroundBaselineY({ ...flight, jumpElapsedMs: FEEL.jumpDurationMs / 2 }) - 1.5) < 1e-9);
+  const lastTick = playerGroundBaselineY({
+    ...flight,
+    jumpElapsedMs: FEEL.jumpDurationMs - FIXED_STEP_MS,
+  });
+  assert.ok(lastTick > 1.95 && lastTick < 2, `pre-landing baseline should be near the top, got ${lastTick}`);
+  assert.equal(playerGroundBaselineY({ ...flight, airborne: false, y: 2 }), 2);
 });
 
 test('web-demo ice stone still slides to the end blocker after one push', () => {
