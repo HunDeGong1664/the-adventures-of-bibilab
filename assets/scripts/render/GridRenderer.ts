@@ -7,7 +7,7 @@ import {
   UITransform,
   Vec3,
 } from 'cc';
-import { Cell, LevelData, StoneMaterial, WorldState } from '../core/LevelTypes';
+import { Cell, FEEL, LevelData, StoneMaterial, WorldState } from '../core/LevelTypes';
 import { calculateBoardLayout, CenterRect } from '../ui/ViewportLayout';
 
 interface StoneVisual {
@@ -98,6 +98,37 @@ export class GridRenderer {
   private stonePositions = new Map<string, Vec3>();
   private lastEventId = 0;
   private bumpMs = 0;
+  /**
+   * Constant presentation glide speed in cells/second. The web-demo profile
+   * matches it to the 210ms grid cadence, so one committed cell is covered in
+   * exactly one cadence: motion reads as uniform continuous sliding instead of
+   * a fast exponential lunge followed by a pause.
+   */
+  private glideCellsPerSecond = 1000 / 210;
+  /** Ice resolves a full slide in one logic tick; its visual catches up fast. */
+  private iceGlideCellsPerSecond = 1000 / FEEL.iceSlideIntervalMs;
+  private playerSnapped = false;
+
+  setGlideSpeed(cellsPerSecond: number): void {
+    if (Number.isFinite(cellsPerSecond) && cellsPerSecond > 0) {
+      this.glideCellsPerSecond = cellsPerSecond;
+    }
+  }
+
+  /** Moves `current` toward `target` at a fixed world speed (frame-rate independent). */
+  private glideToward(current: Vec3, target: Vec3, dtMs: number, cellsPerSecond = this.glideCellsPerSecond): void {
+    const dx = target.x - current.x;
+    const dy = target.y - current.y;
+    const distance = Math.hypot(dx, dy);
+    const frameMs = Math.min(Math.max(dtMs, 1), 50);
+    const maxStep = cellsPerSecond * this.cellSize * frameMs / 1000;
+    if (distance === 0 || distance <= maxStep) {
+      current.set(target);
+      return;
+    }
+    current.x += (dx / distance) * maxStep;
+    current.y += (dy / distance) * maxStep;
+  }
 
   constructor(parent: Node) {
     this.root = makeNode('grid-root', parent);
@@ -196,6 +227,7 @@ export class GridRenderer {
     this.lastEventId = 0;
     this.bumpMs = 0;
     this.displayedPlayer.set(0, 0, 0);
+    this.playerSnapped = false;
     this.stonePositions.clear();
     this.stones.clear();
     this.stoneLayer.removeAllChildren();
@@ -420,7 +452,6 @@ export class GridRenderer {
 
   render(state: WorldState, charge: number, dtMs: number, time: number): void {
     if (!this.level) return;
-    const stoneLerp = 1 - Math.exp(-Math.max(1, dtMs) / 65);
     for (const stone of state.stones) {
       const visual = this.stones.get(stone.id);
       if (!visual) continue;
@@ -434,7 +465,13 @@ export class GridRenderer {
         this.stonePositions.set(stone.id, target.clone());
         visual.node.setPosition(target);
       } else {
-        previous.lerp(target, stoneLerp);
+        // Constant-speed glide: pushed stones move a uniform number of pixels
+        // per frame instead of snapping/lunging per cell. Ice uses its faster
+        // slide cadence so a multi-cell slide reads as one quick glide to stop.
+        const stoneSpeed = stone.material === 'ice'
+          ? this.iceGlideCellsPerSecond
+          : this.glideCellsPerSecond;
+        this.glideToward(previous, target, dtMs, stoneSpeed);
         visual.node.setPosition(previous);
       }
       const s = this.cellSize;
@@ -472,11 +509,20 @@ export class GridRenderer {
     }
 
     const player = state.player;
-    const target = this.cellFoot(player.x, player.y);
-    target.y += player.jumpHeight * this.cellSize;
-    if (this.displayedPlayer.lengthSqr() === 0) this.displayedPlayer.set(target);
-    else this.displayedPlayer.lerp(target, 1 - Math.exp(-Math.max(1, dtMs) / 48));
-    this.playerNode.setPosition(this.displayedPlayer);
+    // Ground-space glide stays horizontal/uniform; the jump arc is added on
+    // top directly because jumpHeight is already a smooth parabola in state.
+    const groundTarget = this.cellFoot(player.x, player.y);
+    if (!this.playerSnapped) {
+      this.displayedPlayer.set(groundTarget);
+      this.playerSnapped = true;
+    } else {
+      this.glideToward(this.displayedPlayer, groundTarget, dtMs);
+    }
+    this.playerNode.setPosition(
+      this.displayedPlayer.x,
+      this.displayedPlayer.y + player.jumpHeight * this.cellSize,
+      0,
+    );
     const chargeSquash = 1 - charge * 0.14;
     this.playerVisual.setScale(player.facing * (1 + charge * 0.06), chargeSquash, 1);
     this.drawPlayer(charge, player.jumpDurationMs === 720 && player.airborne);

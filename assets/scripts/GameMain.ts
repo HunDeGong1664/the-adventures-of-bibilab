@@ -24,7 +24,7 @@ import { GameRules } from './core/GameRules';
 import { LevelFlow, LevelFlowView } from './core/LevelFlow';
 import { LevelValidationError, parseLevelFileJson } from './core/LevelLoader';
 import { validateManifest } from './core/LevelManifest';
-import { DirectionInputBuffer, FIXED_STEP_MS, LevelData, LevelManifest, WorldState } from './core/LevelTypes';
+import { DirectionInputBuffer, FIXED_STEP_MS, LevelData, LevelManifest, WEB_DEMO_RULES_PROFILE, WorldState } from './core/LevelTypes';
 import { TouchControls } from './input/TouchControls';
 import { applyPerformanceBudget, detectQuality, getSafeDesignRect, PlatformInfo } from './platform/PlatformConfig';
 import { GridRenderer } from './render/GridRenderer';
@@ -51,7 +51,10 @@ function makeLabel(parent: Node, name: string, x: number, y: number, width: numb
 
 @ccclass('GameMain')
 export class GameMain extends Component {
-  private rules = new GameRules();
+  // Live game uses the web-demo feel: constant-speed motion, immediate
+  // continuous pushing and strict Sokoban stone blocking. The deterministic
+  // par/solution audit tools still instantiate the frozen product profile.
+  private rules = new GameRules(WEB_DEMO_RULES_PROFILE);
   private controls!: TouchControls;
   private renderer!: GridRenderer;
   private titleLabel!: Label;
@@ -90,6 +93,7 @@ export class GameMain extends Component {
 
     this.renderer = new GridRenderer(this.node);
     this.renderer.setQuality(quality === 'high');
+    this.renderer.setGlideSpeed(WEB_DEMO_RULES_PROFILE.glideCellsPerSecond);
 
     this.titleLabel = makeLabel(this.node, 'hud-title', 0, 335, 520, 24);
     this.statusLabel = makeLabel(this.node, 'hud-status', 0, 309, 820, 18);

@@ -20,7 +20,10 @@ export interface BoardLayout {
 }
 
 export interface ControlLayout {
+  /** Visible diameter of the round direction buttons. */
   size: number;
+  /** Visible diameter of the round jump button (slightly larger). */
+  jumpSize: number;
   leftX: number;
   rightX: number;
   jumpX: number;
@@ -31,6 +34,9 @@ export interface ControlLayout {
   previousX: number;
   nextX: number;
 }
+
+/** Touch nodes expand 18% beyond the visible round thumb controls. */
+export const THUMB_TOUCH_SCALE = 1.18;
 
 export interface HudLayout {
   centerX: number;
@@ -64,7 +70,9 @@ export function calculateBoardLayout(
 ): BoardLayout {
   const safe = clampSafeRect(visibleWidth, visibleHeight, safeInput);
   const topReserve = Math.min(88, safe.height * 0.18);
-  const bottomReserve = Math.min(96, safe.height * 0.2);
+  // Bigger round thumb controls need a deeper bottom reserve so they never
+  // cover the board's bottom rows (compact landscape phones use less).
+  const bottomReserve = safe.height < 500 ? 116 : 134;
   const contentLeft = safe.x + 12;
   const contentRight = safe.x + safe.width - 12;
   const contentBottom = safe.y + bottomReserve;
@@ -98,13 +106,16 @@ export function calculateControlLayout(safeInput: CenterRect, compact: boolean):
   // The full visible rect is not available here; callers pass the already
   // clamped safe rect from calculateHudLayout's helper when needed.
   const safe = safeInput;
-  const size = compact ? 64 : 72;
-  const leftEdge = safe.x + 8;
-  const rightEdge = safe.x + safe.width - 8;
-  // Visible controls are size×size (jump 1.18×); nodes/UITransforms add 25%
-  // for touch slop. Keep those expanded bounds inside the safe rectangle.
-  const directionHitHalf = size * 0.625;
-  const jumpHitHalf = size * 1.18 * 0.625;
+  // Play-test feedback: enlarge the direction/jump buttons, make them true
+  // circles and tuck them closer to the left/right screen edges.
+  const size = compact ? 82 : 96;
+  const jumpSize = compact ? 94 : 110;
+  const edgeInset = 6;
+  const leftEdge = safe.x + edgeInset;
+  const rightEdge = safe.x + safe.width - edgeInset;
+  // UITransform hit nodes add THUMB_TOUCH_SCALE slop; keep them in safe area.
+  const directionHitHalf = size * THUMB_TOUCH_SCALE / 2;
+  const jumpHitHalf = jumpSize * THUMB_TOUCH_SCALE / 2;
   const leftX = leftEdge + directionHitHalf;
   const undoHalf = 104 * 1.25 / 2;
   const utilityHalf = 88 * 1.25 / 2;
@@ -114,10 +125,11 @@ export function calculateControlLayout(safeInput: CenterRect, compact: boolean):
   const previousX = nextX - utilityHalf * 2 - 10;
   return {
     size,
+    jumpSize,
     leftX,
-    rightX: leftX + directionHitHalf * 2 + 10,
+    rightX: leftX + directionHitHalf * 2 + 8,
     jumpX: rightEdge - jumpHitHalf,
-    bottomY: safe.y + 12 + directionHitHalf,
+    bottomY: safe.y + 10 + directionHitHalf,
     topY: safe.y + safe.height - 40,
     undoX,
     restartX,

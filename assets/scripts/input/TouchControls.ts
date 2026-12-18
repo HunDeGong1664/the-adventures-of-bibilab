@@ -10,7 +10,7 @@ import {
   UITransform,
 } from 'cc';
 import { Direction } from '../core/LevelTypes';
-import { calculateControlLayout } from '../ui/ViewportLayout';
+import { THUMB_TOUCH_SCALE, calculateControlLayout } from '../ui/ViewportLayout';
 
 const { ccclass } = _decorator;
 
@@ -140,7 +140,19 @@ function uiNode(name: string, parent: Node, x: number, y: number, width: number,
   return node;
 }
 
-function roundedPath(g: Graphics, width: number, height: number, radius: number, yOffset = 0): void {
+function shapePath(
+  g: Graphics,
+  width: number,
+  height: number,
+  radius: number,
+  yOffset = 0,
+  circular = false,
+): void {
+  if (circular) {
+    // Direction/jump controls are true circles regardless of press offset.
+    g.circle(0, yOffset, Math.min(width, height) / 2);
+    return;
+  }
   g.roundRect(-width / 2, -height / 2 + yOffset, width, height, radius);
 }
 
@@ -152,30 +164,35 @@ function paintButton(visual: ButtonVisual): void {
   const g = visual.graphics;
   const w = visual.width;
   const h = visual.height;
-  const radius = Math.min(18, h * 0.26);
+  const circular = visual.variant !== 'utility';
+  const radius = Math.min(22, h / 2);
   const pressed = state === 'pressed' && visual.pointerInside;
   const yOffset = pressed ? -2 : 0;
   g.clear();
 
   // Soft offset slab: no image asset, and no change to the logical hit node.
   g.fillColor = palette.shadow;
-  roundedPath(g, w, h, radius, -5);
+  shapePath(g, w, h, radius, -5, circular);
   g.fill();
 
   g.fillColor = palette.fill;
-  roundedPath(g, w, h, radius, yOffset);
+  shapePath(g, w, h, radius, yOffset, circular);
   g.fill();
 
   g.lineWidth = state === 'pressed' ? 4 : 3;
   g.strokeColor = palette.border;
-  roundedPath(g, w - 3, h - 3, Math.max(4, radius - 1), yOffset);
+  if (circular) {
+    g.circle(0, yOffset, Math.min(w, h) / 2 - 1.5);
+  } else {
+    shapePath(g, w - 3, h - 3, Math.max(4, radius - 1), yOffset, false);
+  }
   g.stroke();
 
   if (state !== 'disabled') {
     g.strokeColor = new Color(255, 255, 255, pressed ? 38 : 28);
     g.lineWidth = 2;
-    g.moveTo(-w * 0.32, h * 0.28 + yOffset);
-    g.quadraticCurveTo(0, h * 0.43 + yOffset, w * 0.32, h * 0.28 + yOffset);
+    g.moveTo(-w * 0.3, h * 0.24 + yOffset);
+    g.quadraticCurveTo(0, h * 0.42 + yOffset, w * 0.3, h * 0.24 + yOffset);
     g.stroke();
   }
 
@@ -263,12 +280,12 @@ export class TouchControls extends Component {
     this.node.removeAllChildren();
     this.taps = [];
     const layout = calculateControlLayout(this.safe, this.compact);
-    const { size, leftX, rightX, jumpX, bottomY: y, topY } = layout;
+    const { size, jumpSize, leftX, rightX, jumpX, bottomY: y, topY } = layout;
 
     this.left = this.makeHoldButton('touch-left', this.node, leftX, y, size, '←', -1);
     this.right = this.makeHoldButton('touch-right', this.node, rightX, y, size, '→', 1);
     this.jump = this.makeTapButton(
-      'touch-jump', this.node, jumpX, y, size * 1.18, size, '跳', 'jump',
+      'touch-jump', this.node, jumpX, y, jumpSize, jumpSize, '跳', 'jump',
       () => this.actions.jump(), true,
     );
 
@@ -291,13 +308,15 @@ export class TouchControls extends Component {
     text: string,
     variant: ButtonVariant,
   ): ButtonVisual {
-    // 25% expansion gives a 90×90 minimum touch area for the 72px directions
-    // and 60px top buttons (48px visible -> 60px touch), without moving art.
-    const hitWidth = Math.max(44, width * 1.25);
-    const hitHeight = Math.max(44, height * 1.25);
+    // Round thumb controls (direction/jump) expand 18% beyond their visible
+    // diameter; compact top utility buttons keep 25% slop (48 -> 60px touch).
+    const touchScale = variant === 'utility' ? 1.25 : THUMB_TOUCH_SCALE;
+    const hitWidth = Math.max(44, width * touchScale);
+    const hitHeight = Math.max(44, height * touchScale);
     const node = uiNode(name, parent, x, y, hitWidth, hitHeight);
     const graphics = node.addComponent(Graphics);
-    const label = makeLabel(node, text, variant === 'utility' ? 19 : 32);
+    const fontSize = variant === 'utility' ? 19 : Math.round(height * 0.4);
+    const label = makeLabel(node, text, fontSize);
     const visual: ButtonVisual = {
       node,
       transform: node.getComponent(UITransform)!,

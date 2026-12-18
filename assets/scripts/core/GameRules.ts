@@ -5,6 +5,8 @@ import {
   InputState,
   LevelData,
   PlayerState,
+  PRODUCT_RULES_PROFILE,
+  RulesProfile,
   StoneState,
   WorldState,
   cellKey,
@@ -53,6 +55,9 @@ function samePoint(a: { x: number; y: number }, x: number, y: number): boolean {
  * on 30fps and 60fps devices.
  */
 export class GameRules {
+  /** Frozen product rules by default; the live game injects WEB_DEMO_RULES_PROFILE. */
+  constructor(private readonly profile: RulesProfile = PRODUCT_RULES_PROFILE) {}
+
   private level!: LevelData;
   private state!: WorldState;
   private events: GameEvent[] = [];
@@ -372,10 +377,10 @@ export class GameRules {
         this.push.direction = dir;
         // A fresh press is immediate; only subsequent held repeats wait for
         // walkIntervalMs. The input edge also survives same-frame tap/release.
-        this.push.lastStepMs = freshDirection || input.pressEdge === dir ? FEEL.walkIntervalMs : 0;
+        this.push.lastStepMs = freshDirection || input.pressEdge === dir ? this.profile.stepIntervalMs : 0;
       }
       this.push.lastStepMs += dt;
-      const readyToStep = this.push.lastStepMs >= FEEL.walkIntervalMs
+      const readyToStep = this.push.lastStepMs >= this.profile.stepIntervalMs
         || input.pressEdge === dir;
       if (this.canWalkTo(targetX, player.y)) {
         if (readyToStep) {
@@ -406,11 +411,19 @@ export class GameRules {
       this.push = this.emptyPush();
       this.push.direction = dir;
       this.push.stoneId = stone.id;
+      // The web-demo profile pushes immediately on contact, so the first
+      // sustained tick is already ready; later pushes wait on the cadence.
+      if (this.profile.id === 'web-demo') this.push.lastStepMs = this.profile.pushRepeatMs;
     }
     this.push.rewinding = false;
 
     if (this.push.releasedSuccessMs > 0) {
       this.push.releasedSuccessMs = Math.max(0, this.push.releasedSuccessMs - dt);
+      return;
+    }
+
+    if (this.profile.id === 'web-demo') {
+      this.updateContinuousPush(dt, stone, dir);
       return;
     }
 
@@ -436,6 +449,26 @@ export class GameRules {
     }
   }
 
+  /**
+   * Web-demo continuous pushing. There is no charge-up: contact pushes at
+   * once and a held direction keeps pushing on the steady cadence, so both
+   * the player and the stone glide cell-by-cell at constant speed instead of
+   * waiting for a 150ms charge and lunging one grid cell.
+   */
+  private updateContinuousPush(dt: number, stone: StoneState, dir: Direction): void {
+    this.push.heldMs += dt;
+    this.push.lastStepMs += dt;
+    const firstPushReady = this.push.heldMs >= this.profile.pushActivateMs;
+    const repeatReady = this.push.lastStepMs >= this.profile.pushRepeatMs;
+    if (!firstPushReady || !repeatReady) return;
+    if (this.tryPush(stone, dir)) {
+      this.push.lastStepMs = 0;
+    } else {
+      // While blocked, retry only once per cadence instead of every tick.
+      this.push.lastStepMs = this.profile.pushRepeatMs;
+    }
+  }
+
   private canWalkTo(x: number, y: number): boolean {
     if (!this.canOccupy(x, y)) return false;
     // Walking only crosses flat ground. One-cell rises require jump.
@@ -456,6 +489,11 @@ export class GameRules {
     // A stone pushed toward a one-cell-high stone can mount it. This is the
     // deterministic stacking action used by the two-step/tower samples.
     if (targetOccupant && targetOccupant.id !== stone.id) {
+      // Strict Sokoban convention (web-demo profile): a same-row stone is a
+      // hard blocker — a stone must never be pushed onto/over another stone.
+      // Height comes from repositioning single stones next to a ledge, filling
+      // pits, or the ice/bounce variants, not from stacking in the same row.
+      if (!this.profile.allowStoneStack) return null;
       const aboveY = targetY + 1;
       if (!this.stoneAt(targetX, aboveY) && this.canOccupy(targetX, aboveY)) {
         return { x: targetX, y: aboveY };
@@ -646,6 +684,10 @@ export class GameRules {
 
   chargeView(): ChargeView {
     const push = this.push;
+    // Continuous web-demo pushing has no charge gesture; hide the ring.
+    if (this.profile.id === 'web-demo') {
+      return { value: 0, phase: 'idle', holdMs: 0 };
+    }
     if (push.releasedSuccessMs > 0) {
       return {
         value: push.releasedSuccessMs / FEEL.successfulPushReleaseMs,

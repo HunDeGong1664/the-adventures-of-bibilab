@@ -215,6 +215,57 @@ export const FEEL = {
   bounceLockMs: 180,
 } as const;
 
+/**
+ * Tunable rules profile.
+ *
+ * `product-v0.5` is the frozen grid ruleset used by the 20 formal levels and
+ * the deterministic par/solution audits (150ms grid cadence, 150ms push
+ * charge, side-push stacking).
+ *
+ * `web-demo` follows the play-test feedback and the gdemo web reference:
+ * slower constant-speed motion, immediate continuous pushing (no charge),
+ * strict Sokoban blocking (a same-row stone can never be pushed onto another
+ * stone), while ice still slides to the end blocker and bounce still grants
+ * the high jump. The live Cocos component runs this profile; the audit tools
+ * keep running the frozen product profile.
+ */
+export interface RulesProfile {
+  id: 'product-v0.5' | 'web-demo';
+  /** Sustained walk/push rhythm in milliseconds per grid cell. */
+  stepIntervalMs: number;
+  /** Contact hold before the first push; 0 means pushing starts immediately. */
+  pushActivateMs: number;
+  /** Minimum interval between two consecutive sustained pushes. */
+  pushRepeatMs: number;
+  /** Post-success lock before the next push may start. */
+  pushSuccessLockMs: number;
+  /** Whether a side push may mount a stone on top of another stone. */
+  allowStoneStack: boolean;
+  /** Renderer glide speed in cells per second; matches the grid rhythm. */
+  glideCellsPerSecond: number;
+}
+
+export const PRODUCT_RULES_PROFILE: RulesProfile = {
+  id: 'product-v0.5',
+  stepIntervalMs: FEEL.walkIntervalMs,
+  pushActivateMs: FEEL.pushHoldMs,
+  pushRepeatMs: FEEL.pushHoldMs,
+  pushSuccessLockMs: FEEL.successfulPushReleaseMs,
+  allowStoneStack: true,
+  glideCellsPerSecond: 1000 / FEEL.walkIntervalMs,
+};
+
+export const WEB_DEMO_RULES_PROFILE: RulesProfile = {
+  id: 'web-demo',
+  // ~4.8 cells/s: deliberately slower and even instead of a fast 150ms lunge.
+  stepIntervalMs: 210,
+  pushActivateMs: 0,
+  pushRepeatMs: 210,
+  pushSuccessLockMs: 0,
+  allowStoneStack: false,
+  glideCellsPerSecond: 1000 / 210,
+};
+
 export function cellKey(x: number, y: number): string {
   return `${x},${y}`;
 }

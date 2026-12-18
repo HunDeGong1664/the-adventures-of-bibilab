@@ -7,9 +7,9 @@ await compile();
 const require = createRequire(import.meta.url);
 const { normalizeLevel, normalizeLevelFile } = require('../.tmp/rules/core/LevelLoader.js');
 const { GameRules } = require('../.tmp/rules/core/GameRules.js');
-const { FIXED_STEP_MS, DirectionInputBuffer, FEEL } = require('../.tmp/rules/core/LevelTypes.js');
+const { FIXED_STEP_MS, DirectionInputBuffer, FEEL, WEB_DEMO_RULES_PROFILE } = require('../.tmp/rules/core/LevelTypes.js');
 const { LevelFlow, LEVEL_WIN_TRANSITION_MS } = require('../.tmp/rules/core/LevelFlow.js');
-const { calculateBoardLayout, calculateControlLayout, DESIGN_WIDTH, DESIGN_HEIGHT } = require('../.tmp/rules/ui/ViewportLayout.js');
+const { calculateBoardLayout, calculateControlLayout, THUMB_TOUCH_SCALE, DESIGN_WIDTH, DESIGN_HEIGHT } = require('../.tmp/rules/ui/ViewportLayout.js');
 
 const source = await readFile(new URL('./test-data/samples.json', import.meta.url), 'utf8');
 const levels = normalizeLevelFile(JSON.parse(source), 'samples.json');
@@ -48,6 +48,15 @@ function rules(index = 0, transform) {
 
 function contactRules() {
   return rules(0, (level) => { level.player = { x: 5, y: 1 }; });
+}
+
+/** Live-game profile: constant-speed continuous push + strict Sokoban blocking. */
+function webRules(index = 0, transform) {
+  const game = new GameRules(WEB_DEMO_RULES_PROFILE);
+  const level = structuredClone(levels[index]);
+  if (transform) transform(level);
+  game.load(level);
+  return game;
 }
 
 function flatWalkRules() {
@@ -251,6 +260,75 @@ test('pushing a stone into another stone stacks it one cell higher', () => {
   assert.deepEqual([stone(game, 'step').x, stone(game, 'step').y], [7, 2]);
   game.undo();
   assert.deepEqual([stone(game, 'step').x, stone(game, 'step').y], [6, 1]);
+});
+
+test('web-demo push starts immediately and repeats on the steady cadence', () => {
+  // Flat corridor (x=3..5 over continuous ground at y=0): unlike sample 1's
+  // pit-side base stone, this box stays pushable horizontally cell by cell.
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  // First fixed tick already pushes (no 150ms charge): stone and player move
+  // together by one cell, which the renderer then glides between smoothly.
+  hold(game, 1, FIXED_STEP_MS);
+  assert.equal(stone(game, 'box').x, 4);
+  assert.equal(game.snapshot().player.x, 3);
+  assert.equal(game.snapshot().pushes, 1);
+  // Faster than the 210ms cadence must not produce a second lunging step.
+  hold(game, 1, 150);
+  assert.equal(stone(game, 'box').x, 4);
+  assert.equal(game.snapshot().pushes, 1);
+  // Crossing the cadence commits the next even push.
+  hold(game, 1, 70);
+  assert.equal(stone(game, 'box').x, 5);
+  assert.equal(game.snapshot().player.x, 4);
+  assert.equal(game.snapshot().pushes, 2);
+});
+
+test('web-demo push never mounts a same-row stone onto another stone', () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 5, y: 1 };
+    level.stones = [
+      { id: 'step', x: 6, y: 1, material: 'normal' },
+      { id: 'base', x: 7, y: 1, material: 'normal' },
+    ];
+  });
+  hold(game, 1, 500);
+  // Strict Sokoban blocking: both stones and the player stay put.
+  assert.deepEqual([stone(game, 'step').x, stone(game, 'step').y], [6, 1]);
+  assert.deepEqual([stone(game, 'base').x, stone(game, 'base').y], [7, 1]);
+  assert.equal(game.snapshot().player.x, 5);
+  assert.equal(game.snapshot().pushes, 0);
+  // The blocked contact keeps the charge ring hidden in continuous mode.
+  assert.deepEqual(game.chargeView(), { value: 0, phase: 'idle', holdMs: 0 });
+});
+
+test('web-demo walking uses the slower even 210ms cadence', () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  hold(game, 1, FIXED_STEP_MS);
+  assert.equal(game.snapshot().player.x, 3, 'fresh press steps at once');
+  hold(game, 1, 150);
+  assert.equal(game.snapshot().player.x, 3, 'next cell waits for the cadence');
+  hold(game, 1, 70);
+  assert.equal(game.snapshot().player.x, 4, 'held direction continues at constant speed');
+});
+
+test('web-demo ice stone still slides to the end blocker after one push', () => {
+  const game = webRules(2, (level) => {
+    level.player = { x: 4, y: 1 };
+    level.stones = [{ id: 'ice-stone', x: 5, y: 1, material: 'ice' }];
+  });
+  hold(game, 1, 240);
+  assert.equal(game.snapshot().filledPits.includes('8,0'), true);
+  assert.ok(stone(game, 'ice-stone').x >= 7);
 });
 
 test('sample 1 completes: pit base, second stone steps and exit', () => {
@@ -568,9 +646,13 @@ test('expanded control hit boxes meet 44px minimum and stay inside safe area', (
   for (const compact of [false, true]) {
     const safe = { x: -600, y: -360, width: 1200, height: 720 };
     const controls = calculateControlLayout(safe, compact);
-    const directionHit = controls.size * 1.25;
-    const jumpHit = controls.size * 1.18 * 1.25;
+    const directionHit = controls.size * THUMB_TOUCH_SCALE;
+    const jumpHit = controls.jumpSize * THUMB_TOUCH_SCALE;
     assert.ok(directionHit >= 44 && jumpHit >= 44);
+    // Feedback round 1: direction/jump buttons are enlarged true circles,
+    // with the jump button slightly larger than the directions.
+    assert.ok(controls.size >= (compact ? 80 : 94), `direction button too small: ${controls.size}`);
+    assert.ok(controls.jumpSize > controls.size, 'jump circle should be larger');
     assert.ok(controls.leftX - directionHit / 2 >= safe.x);
     assert.ok(controls.rightX - directionHit / 2 >= controls.leftX + directionHit / 2 + 8,
       'direction hit boxes must not overlap');
@@ -578,6 +660,11 @@ test('expanded control hit boxes meet 44px minimum and stay inside safe area', (
     assert.ok(controls.jumpX + jumpHit / 2 <= safe.x + safe.width);
     assert.ok(controls.bottomY - directionHit / 2 >= safe.y);
     assert.ok(controls.topY + 48 * 1.25 / 2 <= safe.y + safe.height);
+    // Visible circles tuck close to the left/right screen edges (≤17px gap).
+    assert.ok(controls.leftX - controls.size / 2 <= safe.x + 17,
+      `left circle too far from edge: ${controls.leftX - controls.size / 2 - safe.x}`);
+    assert.ok(controls.jumpX + controls.jumpSize / 2 >= safe.x + safe.width - 17,
+      'jump circle too far from right edge');
     assert.ok(controls.undoX - 104 * 1.25 / 2 >= safe.x);
     assert.ok(controls.nextX + 88 * 1.25 / 2 <= safe.x + safe.width);
     const utilityBoxes = [
