@@ -57,6 +57,7 @@ export class GameMain extends Component {
   private rules = new GameRules(WEB_DEMO_RULES_PROFILE);
   private controls!: TouchControls;
   private renderer!: GridRenderer;
+  private hudChrome!: Graphics;
   private titleLabel!: Label;
   private statusLabel!: Label;
   private hintLabel!: Label;
@@ -96,10 +97,18 @@ export class GameMain extends Component {
     this.renderer.setGlideSpeed(WEB_DEMO_RULES_PROFILE.glideCellsPerSecond);
     this.renderer.setPushGlideSpeed(WEB_DEMO_RULES_PROFILE.pushGlideCellsPerSecond);
 
+    const hudChromeNode = new Node('hud-chrome');
+    hudChromeNode.layer = Layers.Enum.UI_2D;
+    this.node.addChild(hudChromeNode);
+    hudChromeNode.addComponent(UITransform).setContentSize(DESIGN_WIDTH, DESIGN_HEIGHT);
+    this.hudChrome = hudChromeNode.addComponent(Graphics);
+
     this.titleLabel = makeLabel(this.node, 'hud-title', 0, 335, 520, 24);
-    this.statusLabel = makeLabel(this.node, 'hud-status', 0, 309, 820, 18);
-    this.hintLabel = makeLabel(this.node, 'hud-hint', 0, -286, 900, 16);
-    this.hintLabel.color = new Color(181, 198, 211, 255);
+    this.titleLabel.color = new Color(237, 247, 242, 255);
+    this.statusLabel = makeLabel(this.node, 'hud-status', 0, 309, 780, 18);
+    this.statusLabel.color = new Color(195, 215, 212, 255);
+    this.hintLabel = makeLabel(this.node, 'hud-hint', 0, -286, 780, 16);
+    this.hintLabel.color = new Color(195, 215, 212, 255);
     this.statusLabel.string = '正在加载关卡数据…';
     this.hintLabel.string = '小石灵 v0.5';
     this.createLevelFlowOverlay();
@@ -219,6 +228,13 @@ export class GameMain extends Component {
     this.controls.node.active = !portrait;
     this.renderer.layout(visible.width, visible.height, this.platform.safeArea);
     this.controls.layout(this.platform.safeArea, this.compactControls);
+    const safe = this.platform.safeArea;
+    const hud = calculateHudLayout(safe);
+    const compactHud = safe.height < 500;
+    const statusWidth = Math.max(340, Math.min(780, safe.width - 380));
+    const hintWidth = compactHud
+      ? Math.max(360, Math.min(760, safe.width - 220))
+      : Math.max(420, Math.min(860, safe.width - 420));
     if (portrait) {
       this.titleLabel.string = '请横屏游玩';
       this.statusLabel.string = '当前仍是竖屏：请在微信开发者工具模拟器顶部切换为横屏，或旋转手机并关闭方向锁定。';
@@ -227,19 +243,62 @@ export class GameMain extends Component {
       this.hintLabel.getComponent(UITransform)?.setContentSize(840, 100);
       this.statusLabel.color = new Color(255, 211, 128, 255);
     } else {
-      this.statusLabel.getComponent(UITransform)?.setContentSize(820, 27);
-      this.hintLabel.getComponent(UITransform)?.setContentSize(900, 24);
-      this.statusLabel.color = new Color(235, 241, 245, 255);
+      this.statusLabel.getComponent(UITransform)?.setContentSize(statusWidth, 27);
+      this.hintLabel.getComponent(UITransform)?.setContentSize(hintWidth, 24);
+      this.statusLabel.color = new Color(195, 215, 212, 255);
+      this.hintLabel.color = new Color(195, 215, 212, 255);
     }
-    const hud = calculateHudLayout(this.platform.safeArea);
     this.titleLabel.node.setPosition(hud.centerX, hud.titleY, 0);
+    this.hudChrome.node.active = !portrait && !this.errorText;
     if (this.errorText || this.portraitBlocked) {
       this.statusLabel.node.setPosition(hud.centerX, 40, 0);
       this.hintLabel.node.setPosition(hud.centerX, -80, 0);
+      this.hudChrome.clear();
     } else {
       this.statusLabel.node.setPosition(hud.centerX, hud.statusY, 0);
-      this.hintLabel.node.setPosition(hud.centerX, hud.hintY, 0);
+      this.hintLabel.node.setPosition(hud.centerX + (compactHud ? 0 : 14), hud.hintY, 0);
+      this.paintHudChrome(hud.centerX, hud.statusY, hud.hintY, statusWidth, hintWidth, compactHud);
     }
+  }
+
+  /** Translucent web-demo-like instrument and mission strips, drawn without assets. */
+  private paintHudChrome(
+    centerX: number,
+    statusY: number,
+    hintY: number,
+    statusWidth: number,
+    hintWidth: number,
+    compactHud: boolean,
+  ): void {
+    const g = this.hudChrome;
+    g.clear();
+
+    const statusPillWidth = statusWidth + 28;
+    g.fillColor = new Color(9, 24, 30, 128);
+    g.roundRect(centerX - statusPillWidth / 2, statusY - 16, statusPillWidth, 32, 12);
+    g.fill();
+    g.strokeColor = new Color(174, 220, 218, 30);
+    g.lineWidth = 1;
+    g.roundRect(centerX - statusPillWidth / 2 + 0.5, statusY - 15.5, statusPillWidth - 1, 31, 11.5);
+    g.stroke();
+
+    if (compactHud) return;
+    const barWidth = hintWidth + 48;
+    const barLeft = centerX - barWidth / 2;
+    g.fillColor = new Color(10, 25, 31, 194);
+    g.roundRect(barLeft, hintY - 17, barWidth, 34, 12);
+    g.fill();
+    g.strokeColor = new Color(174, 220, 218, 24);
+    g.roundRect(barLeft + 0.5, hintY - 16.5, barWidth - 1, 33, 11.5);
+    g.stroke();
+
+    const dotX = barLeft + 20;
+    g.fillColor = new Color(131, 226, 192, 38);
+    g.circle(dotX, hintY, 9);
+    g.fill();
+    g.fillColor = new Color(131, 226, 192, 255);
+    g.circle(dotX, hintY, 4);
+    g.fill();
   }
 
   private createLevelFlowOverlay(): void {
@@ -302,6 +361,8 @@ export class GameMain extends Component {
 
   private showStartupError(error: unknown): void {
     this.loading = false;
+    this.hudChrome.node.active = false;
+    this.hudChrome.clear();
     const detail = error instanceof Error ? error.message : String(error);
     const isValidation = error instanceof LevelValidationError || /^\[level:/.test(detail);
     this.errorText = isValidation ? `关卡数据错误: ${detail}` : `关卡加载失败: ${detail}`;
@@ -474,7 +535,7 @@ export class GameMain extends Component {
       : '';
     this.statusLabel.string = `${progress}  撤销 ${this.rules.undoDepth}  ${wonText}`;
     this.hintLabel.string = level.hints?.[0] ?? '←/→ 移动与按住推石 · 跳 · Z 撤销 · R 重来';
-    this.hintLabel.color = state.won ? new Color(133, 238, 169, 255) : new Color(181, 198, 211, 255);
+    this.hintLabel.color = state.won ? new Color(131, 226, 192, 255) : new Color(195, 215, 212, 255);
   }
 
   private onKeyDown(event: EventKeyboard): void {

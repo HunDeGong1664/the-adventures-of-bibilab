@@ -70,62 +70,62 @@ interface TapButton {
 const PALETTES: Record<ButtonVariant, Record<ButtonVisualState, VisualPalette>> = {
   direction: {
     normal: {
-      fill: new Color(42, 62, 86, 246),
-      border: new Color(113, 147, 172, 220),
-      shadow: new Color(7, 15, 26, 150),
-      text: new Color(239, 232, 205, 255),
+      fill: new Color(30, 58, 67, 224),
+      border: new Color(190, 230, 222, 64),
+      shadow: new Color(0, 0, 0, 70),
+      text: new Color(234, 248, 243, 255),
     },
     pressed: {
-      fill: new Color(25, 43, 63, 255),
-      border: new Color(244, 205, 116, 255),
-      shadow: new Color(5, 11, 20, 180),
-      text: new Color(255, 226, 151, 255),
+      fill: new Color(37, 70, 80, 255),
+      border: new Color(131, 226, 192, 190),
+      shadow: new Color(0, 0, 0, 95),
+      text: new Color(239, 255, 248, 255),
     },
     disabled: {
-      fill: new Color(45, 53, 64, 190),
-      border: new Color(76, 87, 99, 160),
-      shadow: new Color(7, 12, 19, 100),
-      text: new Color(128, 139, 148, 210),
+      fill: new Color(30, 58, 67, 110),
+      border: new Color(190, 230, 222, 32),
+      shadow: new Color(0, 0, 0, 45),
+      text: new Color(160, 184, 178, 150),
     },
   },
   jump: {
     normal: {
-      fill: new Color(43, 133, 105, 248),
-      border: new Color(126, 226, 174, 230),
-      shadow: new Color(7, 28, 27, 160),
-      text: new Color(239, 255, 235, 255),
+      fill: new Color(131, 226, 192, 255),
+      border: new Color(180, 245, 219, 255),
+      shadow: new Color(0, 0, 0, 82),
+      text: new Color(16, 37, 31, 255),
     },
     pressed: {
-      fill: new Color(25, 94, 78, 255),
-      border: new Color(196, 255, 197, 255),
-      shadow: new Color(4, 20, 19, 190),
-      text: new Color(255, 241, 166, 255),
+      fill: new Color(154, 235, 205, 255),
+      border: new Color(220, 255, 242, 255),
+      shadow: new Color(0, 0, 0, 105),
+      text: new Color(10, 29, 24, 255),
     },
     disabled: {
-      fill: new Color(43, 76, 70, 200),
-      border: new Color(78, 111, 102, 170),
-      shadow: new Color(6, 15, 17, 120),
-      text: new Color(139, 165, 155, 220),
+      fill: new Color(91, 132, 121, 150),
+      border: new Color(180, 245, 219, 70),
+      shadow: new Color(0, 0, 0, 45),
+      text: new Color(220, 240, 232, 150),
     },
   },
   utility: {
     normal: {
-      fill: new Color(37, 53, 73, 242),
-      border: new Color(91, 119, 143, 210),
-      shadow: new Color(6, 13, 23, 140),
-      text: new Color(220, 231, 237, 255),
+      fill: new Color(27, 51, 61, 209),
+      border: new Color(174, 220, 218, 42),
+      shadow: new Color(0, 0, 0, 64),
+      text: new Color(220, 236, 232, 255),
     },
     pressed: {
-      fill: new Color(22, 37, 54, 255),
-      border: new Color(239, 197, 105, 255),
-      shadow: new Color(4, 10, 18, 180),
-      text: new Color(255, 226, 151, 255),
+      fill: new Color(37, 70, 80, 245),
+      border: new Color(131, 226, 192, 170),
+      shadow: new Color(0, 0, 0, 90),
+      text: new Color(239, 255, 248, 255),
     },
     disabled: {
-      fill: new Color(39, 47, 58, 180),
-      border: new Color(69, 80, 92, 140),
-      shadow: new Color(5, 10, 16, 90),
-      text: new Color(127, 139, 148, 190),
+      fill: new Color(27, 51, 61, 110),
+      border: new Color(174, 220, 218, 22),
+      shadow: new Color(0, 0, 0, 35),
+      text: new Color(150, 174, 169, 145),
     },
   },
 };
@@ -188,11 +188,11 @@ function paintButton(visual: ButtonVisual): void {
   }
   g.stroke();
 
-  if (state !== 'disabled') {
-    g.strokeColor = new Color(255, 255, 255, pressed ? 38 : 28);
-    g.lineWidth = 2;
-    g.moveTo(-w * 0.3, h * 0.24 + yOffset);
-    g.quadraticCurveTo(0, h * 0.42 + yOffset, w * 0.3, h * 0.24 + yOffset);
+  if (state !== 'disabled' && visual.variant === 'jump') {
+    g.strokeColor = new Color(255, 255, 255, pressed ? 42 : 26);
+    g.lineWidth = 1.6;
+    g.moveTo(-w * 0.28, h * 0.25 + yOffset);
+    g.quadraticCurveTo(0, h * 0.38 + yOffset, w * 0.28, h * 0.25 + yOffset);
     g.stroke();
   }
 
@@ -289,8 +289,8 @@ export class TouchControls extends Component {
       () => this.actions.jump(), true,
     );
 
-    this.makeTapButton('button-undo', this.node, layout.undoX, topY, 104, 48, '撤销 Z', 'utility', () => this.actions.undo());
-    this.makeTapButton('button-restart', this.node, layout.restartX, topY, 104, 48, '重来 R', 'utility', () => this.actions.restart());
+    this.makeTapButton('button-undo', this.node, layout.undoX, topY, 104, 48, '撤销', 'utility', () => this.actions.undo());
+    this.makeTapButton('button-restart', this.node, layout.restartX, topY, 104, 48, '重开', 'utility', () => this.actions.restart());
     this.makeTapButton('button-prev', this.node, layout.previousX, topY, 88, 48, '上一关', 'utility', () => this.actions.previousLevel());
     this.makeTapButton('button-next', this.node, layout.nextX, topY, 88, 48, '下一关', 'utility', () => this.actions.nextLevel());
     this.setInputLocked(this.inputLocked);
