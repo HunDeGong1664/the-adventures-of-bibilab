@@ -350,7 +350,9 @@ export const WEB_DEMO_RULES_PROFILE: RulesProfile = {
   // Play-test round 3: 240ms → 267ms lowers walking speed from 4.17 to
   // 3.75 cells/s (speed x0.9, another -10%).
   stepIntervalMs: 267,
-  pushActivateMs: 0,
+  // Play-test round 6: contact first gets a planted 150ms exertion wind-up.
+  // The slower 801ms repeat cadence below still preserves the heavy push feel.
+  pushActivateMs: FEEL.pushHoldMs,
   // A pushed cell takes 801ms: exactly one third of the 267ms walking cadence
   // (267 * 3), so sustained stone movement reads as visibly heavy straining.
   pushRepeatMs: 801,

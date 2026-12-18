@@ -10,8 +10,10 @@ import {
 import { Cell, FEEL, LevelData, WorldState } from '../core/LevelTypes';
 import {
   advanceGlideScalar,
+  advanceHeldGlideScalar,
   playerRenderFootY,
   playerShadowFootY,
+  pushEffortPose,
   SWEAT_CYCLE_MS,
   sweatDropPose,
   sweatPhase,
@@ -145,7 +147,8 @@ export class GridRenderer {
   private walkAnimMs = 0;
   private playerSquashMs = 0;
   private playerWasAirborne = false;
-  private pushPoseMs = 0;
+  /** Distinguishes slow push-cell glide from ordinary walking glide. */
+  private playerGlideIsPush = false;
   /** Accumulates render time while push strain is active, driving sweat drops. */
   private sweatAnimMs = 0;
   /** Continuous contact strain (ms) required before sweat starts showing. */
@@ -388,7 +391,7 @@ export class GridRenderer {
     this.walkAnimMs = 0;
     this.playerSquashMs = 0;
     this.playerWasAirborne = false;
-    this.pushPoseMs = 0;
+    this.playerGlideIsPush = false;
     this.playerGlideCellsPerSecond = this.glideCellsPerSecond;
     // Snap directly to the new spawn. A stale pre-transition state must never
     // glide this position from the previous level's exit into the new level.
@@ -527,54 +530,70 @@ export class GridRenderer {
     }
   }
 
-  private drawPlayer(charge: number, boost = false, pushing = false, sweatMs = 0): void {
+  private drawPlayer(charge: number, boost = false, pushElapsedMs = 0, sweatMs = 0): void {
     const g = this.playerBody;
     const s = this.cellSize;
-    const pose = pushing ? Math.min(1, this.pushPoseMs / 260) : 0;
+    const push = pushElapsedMs > 0 ? pushEffortPose(pushElapsedMs) : null;
     g.clear();
 
     // The web protagonist is a round stone spirit with heavy feet and hands.
-    const step = Math.sin(this.walkAnimMs / 1000 * 15);
+    const walkStep = Math.sin(this.walkAnimMs / 1000 * 15);
+    const step = push ? push.stride : walkStep;
     const bodyCY = s * 0.405;
     const bodyRX = s * 0.36;
     const bodyRY = s * 0.355;
+    // During a push the feet stay wide/planted while the upper body leans and
+    // bobs into the contact. Local +X is the stone-facing side (the node is
+    // horizontally flipped for left facing).
+    const bodyOX = push ? push.leanCells * s : 0;
+    const bodyOY = push ? push.bodyBobCells * s : 0;
+    const leftFootX = push
+      ? -s * 0.205 + push.stride * s * 0.052
+      : -s * 0.18 + step * s * 0.022;
+    const rightFootX = push
+      ? s * 0.205 - push.stride * s * 0.052
+      : s * 0.18 - step * s * 0.022;
+    const leftFootY = s * 0.055 + (push?.leftFootLiftCells ?? 0) * s;
+    const rightFootY = s * 0.055 + (push?.rightFootLiftCells ?? 0) * s;
 
-    // Feet swing slightly while walking.
+    // Feet swing slightly while walking and alternate a heavy brace stride
+    // while pushing.
     g.fillColor = COLORS.playerFeet;
-    g.ellipse(-s * 0.18 + step * s * 0.022, s * 0.055, s * 0.112, s * 0.062);
-    g.ellipse(s * 0.18 - step * s * 0.022, s * 0.055, s * 0.112, s * 0.062);
+    g.ellipse(leftFootX, leftFootY, s * 0.112, s * 0.062);
+    g.ellipse(rightFootX, rightFootY, s * 0.112, s * 0.062);
     g.fill();
 
     // Body base, top radial-light approximation and lower cool shade.
     g.fillColor = boost ? new Color(177, 235, 190, 255) : COLORS.player;
-    g.ellipse(0, bodyCY, bodyRX, bodyRY);
+    g.ellipse(bodyOX, bodyCY + bodyOY, bodyRX, bodyRY);
     g.fill();
     g.fillColor = new Color(213, 223, 211, 118);
-    g.ellipse(-s * 0.105, bodyCY + s * 0.125, s * 0.225, s * 0.155);
+    g.ellipse(bodyOX - s * 0.105, bodyCY + bodyOY + s * 0.125, s * 0.225, s * 0.155);
     g.fill();
     g.fillColor = new Color(109, 136, 128, 62);
-    g.ellipse(s * 0.055, bodyCY - s * 0.125, s * 0.29, s * 0.19);
+    g.ellipse(bodyOX + s * 0.055, bodyCY + bodyOY - s * 0.125, s * 0.29, s * 0.19);
     g.fill();
     g.strokeColor = boost ? new Color(240, 198, 116, 190) : COLORS.playerOutline;
     g.lineWidth = Math.max(1.8, s * 0.024);
-    g.ellipse(0, bodyCY, bodyRX, bodyRY);
+    g.ellipse(bodyOX, bodyCY + bodyOY, bodyRX, bodyRY);
     g.stroke();
-    if (pose > 0) {
-      g.strokeColor = new Color(240, 198, 116, Math.round(155 * pose));
+    if (push) {
+      const effortPulse = 0.62 + Math.abs(push.stride) * 0.38;
+      g.strokeColor = new Color(240, 198, 116, Math.round(165 * effortPulse));
       g.lineWidth = Math.max(2, s * 0.034);
-      g.arc(0, bodyCY, bodyRX * 0.99, -1.04, 1.04, false);
+      g.arc(bodyOX, bodyCY + bodyOY, bodyRX * 0.99, -1.04, 1.04, false);
       g.stroke();
     }
 
     // Mossy crown patch.
     g.fillColor = COLORS.moss;
-    g.ellipse(-s * 0.09, bodyCY + s * 0.255, s * 0.16, s * 0.058);
+    g.ellipse(bodyOX - s * 0.09, bodyCY + bodyOY + s * 0.255, s * 0.16, s * 0.058);
     g.fill();
 
     // Eyes look toward facing because the whole visual node is flipped.
-    const eyeY = bodyCY + s * 0.012;
+    const eyeY = bodyCY + bodyOY + s * 0.012;
     for (const side of [-1, 1]) {
-      const ex = side * s * 0.122;
+      const ex = bodyOX + side * s * 0.122;
       g.fillColor = new Color(244, 255, 248, 255);
       g.ellipse(ex, eyeY, s * 0.084, s * 0.104);
       g.fill();
@@ -586,30 +605,56 @@ export class GridRenderer {
       g.fill();
     }
 
-    // Smile relaxes into a compact pushing mouth.
-    if (pose > 0.35) {
+    // Smile relaxes into a compact exertion mouth for the whole push loop.
+    if (push) {
       g.fillColor = new Color(38, 66, 65, 215);
-      g.ellipse(0, bodyCY - s * 0.052, s * 0.034, s * 0.026);
+      g.ellipse(bodyOX, bodyCY + bodyOY - s * 0.052, s * 0.034, s * 0.026);
       g.fill();
     } else {
       g.strokeColor = new Color(38, 66, 65, 205);
       g.lineWidth = Math.max(1.6, s * 0.020);
       g.lineCap = Graphics.LineCap.ROUND;
-      g.arc(0, bodyCY - s * 0.045, s * 0.078, 0.18, Math.PI - 0.18, false);
+      g.arc(bodyOX, bodyCY + bodyOY - s * 0.045, s * 0.078, 0.18, Math.PI - 0.18, false);
       g.stroke();
     }
 
-    // The far hand swings; the near hand reaches into the stone contact point.
-    g.fillColor = COLORS.playerHands;
-    g.ellipse(-s * 0.342, bodyCY - s * 0.055 + step * s * 0.014, s * 0.066, s * 0.094);
-    g.fill();
-    g.ellipse(
-      s * (0.342 + pose * 0.092),
-      bodyCY - s * (0.055 + pose * 0.035),
-      s * (0.068 + pose * 0.010),
-      s * (0.090 - pose * 0.006),
-    );
-    g.fill();
+    if (push) {
+      // Two thick arms stay extended into the stone instead of playing a
+      // one-shot "slap and recover" pose. Small alternating offsets sell the
+      // slow weighted stepping/effort cycle.
+      const shoulderX = bodyOX + s * 0.105;
+      const shoulderY = bodyCY + bodyOY + s * 0.018;
+      const farHandX = bodyOX + push.frontReachCells * s - s * 0.020;
+      const farHandY = bodyCY + bodyOY - s * 0.080 + push.stride * s * 0.010;
+      const nearHandX = bodyOX + push.frontReachCells * s + s * 0.026;
+      const nearHandY = bodyCY + bodyOY - s * 0.034 - push.stride * s * 0.008;
+      g.strokeColor = COLORS.playerHands;
+      g.lineWidth = s * 0.078;
+      g.lineCap = Graphics.LineCap.ROUND;
+      g.moveTo(shoulderX, shoulderY + s * 0.035);
+      g.lineTo(farHandX, farHandY);
+      g.stroke();
+      g.moveTo(shoulderX + s * 0.018, shoulderY - s * 0.018);
+      g.lineTo(nearHandX, nearHandY);
+      g.stroke();
+      g.fillColor = COLORS.playerHands;
+      g.ellipse(farHandX, farHandY, s * 0.070, s * 0.092);
+      g.fill();
+      g.ellipse(nearHandX, nearHandY, s * 0.074, s * 0.096);
+      g.fill();
+    } else {
+      // The far hand swings; the near hand reaches into the stone contact point.
+      g.fillColor = COLORS.playerHands;
+      g.ellipse(-s * 0.342, bodyCY - s * 0.055 + step * s * 0.014, s * 0.066, s * 0.094);
+      g.fill();
+      g.ellipse(
+        s * 0.342,
+        bodyCY - s * 0.055,
+        s * 0.068,
+        s * 0.090,
+      );
+      g.fill();
+    }
     g.lineCap = Graphics.LineCap.BUTT;
 
     // Straining sweat: two staggered drops well up behind the head (negative X
@@ -623,14 +668,18 @@ export class GridRenderer {
         if (drop.alpha <= 2) continue;
         g.fillColor = new Color(126, 205, 255, drop.alpha);
         g.ellipse(
-          drop.dx * s,
-          drop.dy * s,
+          bodyOX + drop.dx * s,
+          bodyOY + drop.dy * s,
           drop.radius * s * 0.78,
           drop.radius * s * 1.22,
         );
         g.fill();
         g.fillColor = new Color(226, 246, 255, Math.round(drop.alpha * 0.85));
-        g.circle(drop.dx * s - drop.radius * s * 0.18, drop.dy * s + drop.radius * s * 0.34, drop.radius * s * 0.22);
+        g.circle(
+          bodyOX + drop.dx * s - drop.radius * s * 0.18,
+          bodyOY + drop.dy * s + drop.radius * s * 0.34,
+          drop.radius * s * 0.22,
+        );
         g.fill();
       }
     }
@@ -835,14 +884,30 @@ export class GridRenderer {
       } else {
         // Horizontal committed pushes use the slower push glide so the stone
         // and player stay visually attached for the full 801ms push cadence.
+        // Releasing the direction freezes the interpolated stone immediately:
+        // a committed grid target must not keep gliding as if still pushed.
         // Vertical settling and ice slides retain their own faster motion.
         const horizontalPush = Math.abs(target.x - previous.x) > 0.001;
-        const stoneSpeed = stone.material === 'ice'
-          ? this.iceGlideCellsPerSecond
-          : horizontalPush
-            ? this.pushGlideCellsPerSecond
-            : this.glideCellsPerSecond;
-        this.glideToward(previous, target, dtMs, stoneSpeed);
+        const freezeReleasedPushX = horizontalPush
+          && stone.material !== 'ice'
+          && state.pushStrainMs <= 0;
+        if (freezeReleasedPushX) {
+          // Stop the heavy horizontal push immediately, but still allow a
+          // committed pit fall / vertical settle to catch up on Y.
+          previous.y = advanceGlideScalar(
+            previous.y,
+            target.y,
+            dtMs,
+            this.glideCellsPerSecond * this.cellSize,
+          );
+        } else {
+          const stoneSpeed = stone.material === 'ice'
+            ? this.iceGlideCellsPerSecond
+            : horizontalPush
+              ? this.pushGlideCellsPerSecond
+              : this.glideCellsPerSecond;
+          this.glideToward(previous, target, dtMs, stoneSpeed);
+        }
         visual.node.setPosition(previous);
       }
       const s = this.cellSize;
@@ -944,9 +1009,11 @@ export class GridRenderer {
     const player = state.player;
     const pushDelta = state.pushes - this.renderedPushes;
     if (pushDelta !== 0) {
+      this.playerGlideIsPush = true;
       this.playerGlideCellsPerSecond = this.pushGlideCellsPerSecond;
       if (pushDelta > 0) this.spawnPushFx(player.facing);
     } else if (state.moves !== this.renderedMoves) {
+      this.playerGlideIsPush = false;
       this.playerGlideCellsPerSecond = this.glideCellsPerSecond;
     }
     // Horizontal motion glides between discrete logical cells. The vertical
@@ -959,11 +1026,24 @@ export class GridRenderer {
     const footYCells = playerRenderFootY(player);
     const shadowYCells = playerShadowFootY(player);
     const footY = footYCells * this.cellSize;
+    const pushGlideFrozen = this.playerGlideIsPush && state.pushStrainMs <= 0;
     const visualMoving = this.playerSnapped
+      && !pushGlideFrozen
       && Math.abs(targetFootX - this.displayedPlayer.x) > 0.001;
     if (!this.playerSnapped) {
       this.displayedPlayer.set(targetFootX, footY, 0);
       this.playerSnapped = true;
+    } else if (this.playerGlideIsPush) {
+      // Push interpolation is input-held. On release, keep the current visual
+      // X instead of completing the committed cell glide without the player.
+      this.displayedPlayer.x = advanceHeldGlideScalar(
+        this.displayedPlayer.x,
+        targetFootX,
+        dtMs,
+        this.playerGlideCellsPerSecond * this.cellSize,
+        state.pushStrainMs > 0,
+      );
+      this.displayedPlayer.y = footY;
     } else {
       this.displayedPlayer.x = advanceGlideScalar(
         this.displayedPlayer.x,
@@ -982,8 +1062,6 @@ export class GridRenderer {
     }
     this.playerWasAirborne = player.airborne;
     if (this.playerSquashMs > 0) this.playerSquashMs = Math.max(0, this.playerSquashMs - dtMs);
-    if (pushDelta > 0) this.pushPoseMs = 260;
-    else this.pushPoseMs = Math.max(0, this.pushPoseMs - dtMs);
 
     // Sweat only flows after sustained stone-contact strain; a quick tap that
     // pushes once and releases does not sweat.
@@ -1024,7 +1102,7 @@ export class GridRenderer {
     this.drawPlayer(
       charge,
       player.jumpDurationMs === 720 && player.airborne && !player.falling,
-      this.pushPoseMs > 0,
+      state.pushStrainMs,
       this.sweatAnimMs,
     );
 

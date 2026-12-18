@@ -129,6 +129,141 @@ export function playerShadowFootY(player: GroundBaselinePlayer): number {
   return playerGroundBaselineY(player);
 }
 
+export interface GravityJumpArc {
+  jumpStartY: number;
+  landingY: number;
+  jumpElapsedMs: number;
+  jumpDurationMs: number;
+  /** Requested arc height above the endpoint chord, in grid cells. */
+  jumpHeightCells: number;
+}
+
+/** Normalized apex time: slightly before 0.5 gives a fast, forceful launch. */
+export const GRAVITY_JUMP_APEX_T = 0.42;
+
+/**
+ * Gravity-feel vertical offset (in cells) above the linear takeoff→landing
+ * chord. The rise is an ease-out quadratic (fast launch, slowing into the
+ * apex); the fall is an ease-in quadratic (slow at the apex, accelerating
+ * downward). The envelope is exactly zero at both endpoints so grid landing
+ * precision is preserved.
+ */
+export function gravityJumpArcOffset(progress: number, jumpHeightCells: number): number {
+  const t = Math.min(1, Math.max(0, progress));
+  const height = Number.isFinite(jumpHeightCells) && jumpHeightCells > 0
+    ? jumpHeightCells
+    : 0.2;
+  const apexT = Math.min(0.48, Math.max(0.3, GRAVITY_JUMP_APEX_T));
+  if (t <= 0 || t >= 1) return 0;
+  if (t < apexT) {
+    const rise = t / apexT;
+    return height * (1 - (1 - rise) * (1 - rise));
+  }
+  const fall = (t - apexT) / (1 - apexT);
+  return height * (1 - fall * fall);
+}
+
+/**
+ * Foot Y for a jump whose endpoints may differ in height. The endpoint chord
+ * carries the character from `jumpStartY` to `landingY`; the gravity-feel
+ * envelope supplies the visible arc above that chord and returns to zero on
+ * the exact landing cell.
+ */
+export function gravityJumpFootY(arc: GravityJumpArc): number {
+  const duration = arc.jumpDurationMs > 0 ? arc.jumpDurationMs : 1;
+  const t = Math.min(1, Math.max(0, arc.jumpElapsedMs / duration));
+  if (t <= 0) return arc.jumpStartY;
+  if (t >= 1) return arc.landingY;
+  const chordY = arc.jumpStartY + (arc.landingY - arc.jumpStartY) * t;
+  return chordY + gravityJumpArcOffset(t, arc.jumpHeightCells);
+}
+
+/**
+ * Height offset that keeps the existing renderer contract
+ * `baseline + jumpHeight`, while replacing the old symmetric parabola with the
+ * fast-rise/accelerating-fall gravity envelope.
+ */
+export function gravityJumpHeightOffset(player: GroundBaselinePlayer, jumpHeightCells: number): number {
+  if (!player.airborne || !(player.jumpDurationMs > 0)) return 0;
+  const progress = Math.min(1, Math.max(0, player.jumpElapsedMs / player.jumpDurationMs));
+  return gravityJumpArcOffset(progress, jumpHeightCells);
+}
+
+/** Advance a render scalar only while the corresponding push input is held. */
+export function advanceHeldGlideScalar(
+  current: number,
+  target: number,
+  dtMs: number,
+  unitsPerSecond: number,
+  held: boolean,
+): number {
+  if (!held) return current;
+  return advanceGlideScalar(current, target, dtMs, unitsPerSecond);
+}
+
+/** Contact wind-up before a heavy web-demo push starts moving the stone. */
+export const PUSH_WINDUP_MS = 150;
+/** One slow push cell cycle, matching WEB_DEMO_RULES_PROFILE.pushRepeatMs. */
+export const PUSH_STRIDE_CYCLE_MS = 801;
+
+export interface PushEffortPose {
+  active: boolean;
+  /** 0..1 brace/effort amount during the initial 150ms contact pause. */
+  windup: number;
+  /** 0..1 phase of the slow pushing stride cycle after wind-up. */
+  phase: number;
+  /** -1..1 alternating gait signal. */
+  stride: number;
+  leftFootLiftCells: number;
+  rightFootLiftCells: number;
+  /** Forward upper-body displacement in grid cells (local +X faces the stone). */
+  leanCells: number;
+  bodyBobCells: number;
+  frontReachCells: number;
+  effort: number;
+}
+
+/**
+ * Pure procedural frame pose for pushing. The first 150ms is a planted
+ * lean-in; afterwards an 801ms stride/effort loop alternates the feet and
+ * keeps both hands reaching into the stone contact.
+ */
+export function pushEffortPose(elapsedMs: number): PushEffortPose {
+  if (!Number.isFinite(elapsedMs) || elapsedMs <= 0) {
+    return {
+      active: false,
+      windup: 0,
+      phase: 0,
+      stride: 0,
+      leftFootLiftCells: 0,
+      rightFootLiftCells: 0,
+      leanCells: 0,
+      bodyBobCells: 0,
+      frontReachCells: 0.342,
+      effort: 0,
+    };
+  }
+  const windup = Math.min(1, Math.max(0, elapsedMs / PUSH_WINDUP_MS));
+  const cycleElapsed = Math.max(0, elapsedMs - PUSH_WINDUP_MS);
+  const phase = cycleElapsed <= 0
+    ? 0
+    : (cycleElapsed % PUSH_STRIDE_CYCLE_MS) / PUSH_STRIDE_CYCLE_MS;
+  const stride = Math.sin(phase * Math.PI * 2);
+  const press = 0.5 - 0.5 * Math.cos(phase * Math.PI * 2);
+  return {
+    active: true,
+    windup,
+    phase,
+    stride,
+    leftFootLiftCells: Math.max(0, stride) * 0.045,
+    rightFootLiftCells: Math.max(0, -stride) * 0.045,
+    leanCells: 0.035 + 0.075 * windup + 0.018 * press,
+    bodyBobCells: -0.018 * press,
+    frontReachCells: 0.36 + 0.055 * windup + 0.018 * press,
+    effort: windup,
+  };
+}
+
 /** Sweating cadence while the player strains against a pushed stone. */
 export const SWEAT_CYCLE_MS = 720;
 

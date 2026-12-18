@@ -13,7 +13,7 @@ import {
   nextMaterial,
   tileIndex,
 } from './LevelTypes';
-import { edgeFallFootY } from './ViewMotion';
+import { edgeFallFootY, gravityJumpHeightOffset } from './ViewMotion';
 
 interface PushSession {
   direction: Direction;
@@ -436,7 +436,9 @@ export class GameRules {
       this.push.stoneId = stone.id;
       if (this.profile.id === 'web-demo') {
         if (freshDirection || input.pressEdge === dir) {
-          // A fresh press that starts in physical/logical contact is immediate.
+          // The 150ms activation gate supplies the planted wind-up; preloading
+          // the repeat timer lets the first committed push fire as soon as that
+          // wind-up completes, rather than waiting another full 801ms.
           this.push.lastStepMs = this.profile.pushRepeatMs;
         } else {
           // A held direction has just walked into the stone. Preload only the
@@ -489,10 +491,10 @@ export class GameRules {
   }
 
   /**
-   * Web-demo continuous pushing. There is no charge-up: contact pushes at
-   * once and a held direction keeps pushing on the steady cadence, so both
-   * the player and the stone glide cell-by-cell at constant speed instead of
-   * waiting for a 150ms charge and lunging one grid cell.
+   * Web-demo continuous pushing. A new contact first braces for
+   * `pushActivateMs` (150ms), then a held direction keeps pushing on the slow
+   * `pushRepeatMs` cadence. Both player and stone glide cell-by-cell at that
+   * heavy one-third-walk speed instead of lunging one grid cell.
    */
   private updateContinuousPush(dt: number, stone: StoneState, dir: Direction): void {
     this.push.heldMs += dt;
@@ -742,7 +744,9 @@ export class GameRules {
     const height = player.jumpDurationMs === FEEL.bounceJumpDurationMs
       ? FEEL.bounceJumpHeightCells
       : FEEL.normalJumpHeightCells;
-    player.jumpHeight = 4 * height * t * (1 - t);
+    // The endpoint-aware gravity envelope gives a fast launch, slow apex and
+    // accelerating fall while the final tick still commits exact grid landing.
+    player.jumpHeight = gravityJumpHeightOffset(player, height);
     const startX = player.jumpStartX;
     const targetX = player.landingX;
     player.x = Math.round(startX + (targetX - startX) * t);

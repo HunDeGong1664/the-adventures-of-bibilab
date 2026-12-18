@@ -14,12 +14,20 @@ const {
   playerRenderFootY,
   playerShadowFootY,
   advanceGlideScalar,
+  advanceHeldGlideScalar,
+  gravityJumpArcOffset,
+  gravityJumpFootY,
+  gravityJumpHeightOffset,
+  pushEffortPose,
   edgeFallFootY,
   edgeFallProgress,
   sweatPhase,
   sweatDropPose,
   SWEAT_CYCLE_MS,
   EDGE_FALL_HOLD_MS,
+  PUSH_WINDUP_MS,
+  PUSH_STRIDE_CYCLE_MS,
+  GRAVITY_JUMP_APEX_T,
 } = require('../.tmp/rules/core/ViewMotion.js');
 const {
   calculateBoardLayout,
@@ -284,8 +292,9 @@ test('pushing a stone into another stone stacks it one cell higher', () => {
   assert.deepEqual([stone(game, 'step').x, stone(game, 'step').y], [6, 1]);
 });
 
-test('web-demo push starts immediately for fresh contact and repeats at one-third walk speed', () => {
+test('web-demo push braces for 150ms then repeats at one-third walk speed', () => {
   assert.equal(WEB_DEMO_RULES_PROFILE.stepIntervalMs, 267);
+  assert.equal(WEB_DEMO_RULES_PROFILE.pushActivateMs, 150);
   assert.equal(WEB_DEMO_RULES_PROFILE.pushRepeatMs, 801);
   assert.equal(WEB_DEMO_RULES_PROFILE.pushRepeatMs, WEB_DEMO_RULES_PROFILE.stepIntervalMs * 3);
   assert.equal(WEB_DEMO_RULES_PROFILE.glideCellsPerSecond, 1000 / 267);
@@ -298,9 +307,15 @@ test('web-demo push starts immediately for fresh contact and repeats at one-thir
     level.exit = { x: 18, y: 1 };
     level.objective = { type: 'exit-only' };
   });
-  // A fresh press that starts adjacent pushes on the first fixed tick. The
-  // renderer then glides both player and stone over the slower 801ms cadence.
+  // The first contact tick only starts the planted exertion wind-up; the stone
+  // and player must not commit a cell before 150ms.
   hold(game, 1, FIXED_STEP_MS);
+  assert.equal(stone(game, 'box').x, 3);
+  assert.equal(game.snapshot().player.x, 2);
+  assert.equal(game.snapshot().pushes, 0);
+  assert.ok(game.snapshot().pushStrainMs > 0);
+  // Crossing the 150ms activation threshold commits the first heavy push.
+  hold(game, 1, 140);
   assert.equal(stone(game, 'box').x, 4);
   assert.equal(game.snapshot().player.x, 3);
   assert.equal(game.snapshot().pushes, 1);
@@ -308,8 +323,8 @@ test('web-demo push starts immediately for fresh contact and repeats at one-thir
   hold(game, 1, 420);
   assert.equal(stone(game, 'box').x, 4);
   assert.equal(game.snapshot().pushes, 1);
-  // 420ms is still well short of 801ms; another 400ms of 60Hz slices crosses
-  // the one-third-speed threshold and commits the next heavy push.
+  // Another 400ms of 60Hz slices crosses the one-third-speed threshold after
+  // the first commit and produces the next heavy push.
   hold(game, 1, 400);
   assert.equal(stone(game, 'box').x, 5);
   assert.equal(game.snapshot().player.x, 4);
@@ -663,9 +678,11 @@ test('push strain accumulates during stone contact and clears on release; sweat/
   });
   assert.equal(game.snapshot().pushStrainMs, 0);
   hold(game, 1, FIXED_STEP_MS);
-  assert.equal(stone(game, 'box').x, 4, 'first contact push still fires immediately');
-  assert.ok(game.snapshot().pushStrainMs > 0, 'strain starts on the pushing tick');
+  assert.equal(stone(game, 'box').x, 3, 'contact begins with the 150ms braced wind-up');
+  assert.equal(game.snapshot().pushes, 0);
+  assert.ok(game.snapshot().pushStrainMs > 0, 'strain starts on the first contact tick');
   hold(game, 1, 200);
+  assert.equal(stone(game, 'box').x, 4, 'the first push commits after the wind-up');
   assert.ok(game.snapshot().pushStrainMs >= 200, 'strain accumulates across the slow push hold');
   // Release clears the exertion signal so sweat stops.
   advance(game, FIXED_STEP_MS, idle);
@@ -707,12 +724,135 @@ test('push strain accumulates during stone contact and clears on release; sweat/
 
   // Unified render foot: grounded exact; airborne = chord baseline + arc once.
   assert.equal(playerRenderFootY({ y: 2, airborne: false }), 2);
+  const expectedJumpOffset = gravityJumpArcOffset(215 / 430, 1.35);
+  assert.ok(Math.abs(expectedJumpOffset - 1.3243162901) < 1e-9);
   const jumpPose = {
     y: 2, airborne: true, jumpElapsedMs: 215, jumpDurationMs: 430,
-    jumpStartY: 2, landingY: 2, jumpHeight: 1.35,
+    jumpStartY: 2, landingY: 2, jumpHeight: expectedJumpOffset,
   };
-  assert.ok(Math.abs(playerRenderFootY(jumpPose) - 3.35) < 1e-9);
+  assert.ok(Math.abs(playerRenderFootY(jumpPose) - (2 + expectedJumpOffset)) < 1e-9);
   assert.equal(playerShadowFootY(jumpPose), 2);
+});
+
+test('gravity jump curve launches fast, slows at the apex, falls faster and lands exactly', () => {
+  const duration = 430;
+  const height = 1.35;
+  const footYAt = (elapsed, jumpStartY = 2, landingY = 2) => gravityJumpFootY({
+    jumpStartY,
+    landingY,
+    jumpElapsedMs: elapsed,
+    jumpDurationMs: duration,
+    jumpHeightCells: height,
+  });
+
+  // Exact endpoint solve for level, upward and downward landings.
+  for (const [startY, landingY] of [[2, 2], [2, 3], [2, 1]]) {
+    assert.equal(footYAt(0, startY, landingY), startY);
+    assert.equal(footYAt(duration, startY, landingY), landingY);
+  }
+
+  const y = (progress) => footYAt(progress * duration);
+  const earlyRiseSpeed = (y(0.10) - y(0.05)) / 0.05;
+  const lateRiseSpeed = (y(0.40) - y(0.35)) / 0.05;
+  assert.ok(earlyRiseSpeed > lateRiseSpeed, 'rise loses vertical speed near the apex');
+  assert.ok(earlyRiseSpeed > 0);
+  assert.ok(lateRiseSpeed > 0);
+
+  const earlyFallSpeed = (y(0.55) - y(0.50)) / 0.05;
+  const lateFallSpeed = (y(0.95) - y(0.90)) / 0.05;
+  assert.ok(earlyFallSpeed < 0 && lateFallSpeed < 0);
+  assert.ok(Math.abs(lateFallSpeed) > Math.abs(earlyFallSpeed), 'fall accelerates downward');
+
+  const apex = footYAt(GRAVITY_JUMP_APEX_T * duration);
+  assert.ok(Math.abs(apex - (2 + height)) < 1e-9, 'arc keeps the requested apex height');
+  assert.equal(
+    gravityJumpHeightOffset({ airborne: false, jumpElapsedMs: 0, jumpDurationMs: duration }, height),
+    0,
+  );
+  assert.equal(
+    gravityJumpHeightOffset({
+      airborne: true,
+      jumpElapsedMs: duration,
+      jumpDurationMs: duration,
+      jumpStartY: 2,
+      landingY: 3,
+    }, height),
+    0,
+    'landing frame offset is zero even for an upward endpoint',
+  );
+
+  // Rule-level landing precision on the existing stone-top jump route.
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  game.jump();
+  let landed = false;
+  for (let i = 0; i < 60; i++) {
+    advance(game, FIXED_STEP_MS, { left: false, right: true });
+    if (!game.snapshot().player.airborne) {
+      landed = true;
+      break;
+    }
+  }
+  assert.equal(landed, true);
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 2]);
+});
+
+test('push effort pose loops brace/stride and release freezes both rule and glide motion', () => {
+  assert.equal(PUSH_WINDUP_MS, 150);
+  assert.equal(PUSH_STRIDE_CYCLE_MS, 801);
+  assert.equal(PUSH_STRIDE_CYCLE_MS, WEB_DEMO_RULES_PROFILE.pushRepeatMs);
+
+  const idlePose = pushEffortPose(0);
+  assert.equal(idlePose.active, false);
+  assert.equal(idlePose.stride, 0);
+  assert.ok(idlePose.frontReachCells > 0.3, 'idle still keeps the hand near contact');
+
+  const brace = pushEffortPose(PUSH_WINDUP_MS / 2);
+  assert.equal(brace.active, true);
+  assert.ok(Math.abs(brace.windup - 0.5) < 1e-9);
+  assert.equal(brace.stride, 0);
+  assert.ok(brace.leanCells > idlePose.leanCells, 'body leans in during the wind-up');
+
+  const braced = pushEffortPose(PUSH_WINDUP_MS);
+  assert.ok(Math.abs(braced.windup - 1) < 1e-9);
+  assert.ok(Math.abs(braced.phase) < 1e-9);
+
+  const leftStep = pushEffortPose(PUSH_WINDUP_MS + PUSH_STRIDE_CYCLE_MS * 0.25);
+  assert.ok(leftStep.stride > 0.99);
+  assert.ok(leftStep.leftFootLiftCells > leftStep.rightFootLiftCells);
+  assert.ok(leftStep.frontReachCells > braced.frontReachCells);
+
+  const rightStep = pushEffortPose(PUSH_WINDUP_MS + PUSH_STRIDE_CYCLE_MS * 0.75);
+  assert.ok(rightStep.stride < -0.99);
+  assert.ok(rightStep.rightFootLiftCells > rightStep.leftFootLiftCells);
+
+  const wrapped = pushEffortPose(PUSH_WINDUP_MS + PUSH_STRIDE_CYCLE_MS);
+  assert.ok(Math.abs(wrapped.phase) < 1e-9, 'stride phase wraps for a continuous loop');
+
+  assert.equal(advanceHeldGlideScalar(0.4, 1, 16, 10, false), 0.4, 'released push glide freezes');
+  const held = advanceHeldGlideScalar(0.4, 1, 16, 10, true);
+  assert.ok(held > 0.4 && held <= 1, 'held push glide continues toward the committed cell');
+
+  // Once the first braced push has committed, releasing must not schedule or
+  // execute another push while idle time passes.
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  hold(game, 1, 160);
+  assert.equal(stone(game, 'box').x, 4);
+  assert.equal(game.snapshot().pushes, 1);
+  advance(game, 1000, idle);
+  assert.equal(stone(game, 'box').x, 4, 'released stone does not keep moving');
+  assert.equal(game.snapshot().player.x, 3);
+  assert.equal(game.snapshot().pushes, 1);
+  assert.equal(game.snapshot().pushStrainMs, 0);
 });
 
 test('web-demo ice stone still slides to the end blocker after one push', () => {
