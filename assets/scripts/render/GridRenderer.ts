@@ -11,6 +11,7 @@ import { Cell, FEEL, LevelData, WorldState } from '../core/LevelTypes';
 import {
   advanceGlideScalar,
   advanceHeldGlideScalar,
+  jumpRenderFootX,
   playerRenderFootY,
   playerShadowFootY,
   pushEffortPose,
@@ -426,6 +427,38 @@ export class GridRenderer {
       this.stones.set(stoneSpawn.id, visual);
     }
     this.rebuildTiles();
+  }
+
+  /**
+   * Hard-snap every interpolated node to a restored rule snapshot. Undo and
+   * restart replace logical coordinates without producing movement events;
+   * the normal glide path would otherwise leave a visible stone/player at the
+   * pre-undo position while collision already uses the restored cells.
+   */
+  snapToState(state: WorldState): void {
+    this.playerSnapped = true;
+    this.playerGlideIsPush = false;
+    this.playerWasAirborne = state.player.airborne;
+    this.walkAnimMs = 0;
+    this.playerSquashMs = 0;
+    this.sweatAnimMs = 0;
+    this.pushDustEmitMs = 0;
+    this.bumpMs = 0;
+
+    const foot = this.cellFoot(state.player.x, state.player.y);
+    this.displayedPlayer.set(foot);
+    this.playerNode.setPosition(foot);
+
+    for (const stone of state.stones) {
+      const center = this.cellCenter(stone.x, stone.y);
+      const position = this.stonePositions.get(stone.id);
+      if (position) position.set(center);
+      else this.stonePositions.set(stone.id, center.clone());
+      this.stones.get(stone.id)?.node.setPosition(center);
+    }
+
+    this.effects = [];
+    this.fxGraphics.clear();
   }
 
   private drawTile(g: Graphics, type: string, x: number, y: number): void {
@@ -1071,7 +1104,18 @@ export class GridRenderer {
     // edge-drop while falling. The node must receive that full foot Y directly
     // and must not add jumpHeight again (the old chord + parabola + stale
     // baseline stack made stone-top jumps look like ground-then-stone-height).
-    const targetFootX = this.cellFoot(player.x, player.y).x;
+    const justLanded = this.playerWasAirborne && !player.airborne;
+    const continuousJumpXCells = player.airborne && !player.falling && player.jumpDurationMs > 0
+      ? jumpRenderFootX(
+        player.jumpStartX,
+        player.landingX,
+        player.jumpElapsedMs,
+        player.jumpDurationMs,
+      )
+      : null;
+    const targetFootX = continuousJumpXCells === null
+      ? this.cellFoot(player.x, player.y).x
+      : (continuousJumpXCells + 0.5) * this.cellSize;
     const footYCells = playerRenderFootY(player);
     const shadowYCells = playerShadowFootY(player);
     const footY = footYCells * this.cellSize;
@@ -1079,9 +1123,17 @@ export class GridRenderer {
     const visualMoving = this.playerSnapped
       && !pushGlideFrozen
       && Math.abs(targetFootX - this.displayedPlayer.x) > 0.001;
-    if (!this.playerSnapped) {
+    if (!this.playerSnapped || justLanded) {
+      // Landing commits an exact cell. Snap X and Y together so a jump arc
+      // cannot leave the sprite short of the destination and overlap a stone.
       this.displayedPlayer.set(targetFootX, footY, 0);
       this.playerSnapped = true;
+      this.playerGlideIsPush = false;
+    } else if (continuousJumpXCells !== null) {
+      // The jump owns both axes; do not feed its continuous X through the
+      // slower walk/push glide or the sprite will lag behind collision.
+      this.displayedPlayer.x = targetFootX;
+      this.displayedPlayer.y = footY;
     } else if (this.playerGlideIsPush) {
       // Push interpolation is input-held. On release, keep the current visual
       // X instead of completing the committed cell glide without the player.

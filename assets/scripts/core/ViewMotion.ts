@@ -179,6 +179,22 @@ export function gravityJumpFootY(arc: GravityJumpArc): number {
 }
 
 /**
+ * Continuous horizontal foot position during a jump. Rule X is quantized to
+ * cells for collision, while the rendered foot must follow the same launch→
+ * landing chord as the vertical arc instead of chasing discrete X commits.
+ */
+export function jumpRenderFootX(
+  jumpStartX: number,
+  landingX: number,
+  jumpElapsedMs: number,
+  jumpDurationMs: number,
+): number {
+  const duration = jumpDurationMs > 0 ? jumpDurationMs : 1;
+  const t = Math.min(1, Math.max(0, jumpElapsedMs / duration));
+  return jumpStartX + (landingX - jumpStartX) * t;
+}
+
+/**
  * Height offset that keeps the existing renderer contract
  * `baseline + jumpHeight`, while replacing the old symmetric parabola with the
  * fast-rise/accelerating-fall gravity envelope.

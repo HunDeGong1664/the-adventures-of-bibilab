@@ -33,12 +33,12 @@ import { DESIGN_HEIGHT, DESIGN_WIDTH, calculateHudLayout, clampSafeRect } from '
 const { ccclass } = _decorator;
 
 /**
- * Manual build fingerprint for play-test packages. Round 7 starts from the
- * pushed snapshot 8daeca3; the '+' means this build also contains the current
- * round-7 working-tree changes before the next snapshot/commit is generated.
+ * Manual build fingerprint for play-test packages. Round 8 starts from the
+ * pushed snapshot 5fbbedc; the '+' means this build also contains the current
+ * round-8 working-tree changes before the next snapshot/commit is generated.
  */
-const BUILD_COMMIT = '8daeca3d615739ba1bf89ce5b3fb56dbbed0492c';
-const BUILD_LABEL = 'r7 · 8daeca3+';
+const BUILD_COMMIT = '5fbbedcafba121e0e402c7575c0c8d302ff455cc';
+const BUILD_LABEL = 'r8 · 5fbbedc+';
 
 function makeLabel(parent: Node, name: string, x: number, y: number, width: number, fontSize: number): Label {
   const node = new Node(name);
@@ -279,8 +279,8 @@ export class GameMain extends Component {
     }
     this.titleLabel.node.setPosition(hud.centerX, hud.titleY, 0);
     this.buildLabel.node.setPosition(
-      safe.x + safe.width - 118,
-      safe.y + safe.height - 11,
+      safe.x + 118,
+      safe.y + safe.height - 84,
       0,
     );
     this.hudChrome.node.active = !portrait && !this.errorText;
@@ -482,6 +482,7 @@ export class GameMain extends Component {
   private undo(): void {
     if (this.loading || this.flowView?.phase === 'transition') return;
     this.rules.undo();
+    this.renderer.snapToState(this.rules.snapshot());
     this.input.clear();
     this.controls.clearInput();
     this.flow.cancelCompletion();
@@ -492,6 +493,7 @@ export class GameMain extends Component {
   private restart(): void {
     if (this.loading || this.flowView?.phase === 'transition') return;
     this.rules.restart();
+    this.renderer.snapToState(this.rules.snapshot());
     this.input.clear();
     this.controls.clearInput();
     this.flow.cancelCompletion();
@@ -548,7 +550,18 @@ export class GameMain extends Component {
     this.updateFlowOverlay(this.flowView);
     this.renderer.render(state, this.rules.chargeView().value, frameMs, now);
     this.updateHud(state);
-    this.rules.drainEvents();
+    const events = this.rules.drainEvents();
+    for (const event of events) {
+      if (event.type === 'push') {
+        console.log('[Bibilab] push committed', {
+          stoneId: event.stoneId,
+          contactHeldMs: Math.round(event.contactHeldMs ?? state.pushStrainMs),
+          walkGlideArmMs: Math.round(event.contactArmDelayMs ?? 0),
+          activateMs: WEB_DEMO_RULES_PROFILE.pushActivateMs,
+          pushRepeatMs: WEB_DEMO_RULES_PROFILE.pushRepeatMs,
+        });
+      }
+    }
   }
 
   private updateHud(state: WorldState): void {

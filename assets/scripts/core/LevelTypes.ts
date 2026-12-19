@@ -162,6 +162,10 @@ export interface GameEvent {
   stoneId?: string;
   material?: StoneMaterial;
   text?: string;
+  /** Actual accumulated grounded contact time when a push event commits. */
+  contactHeldMs?: number;
+  /** Extra walk-glide arming delay before contact timing starts. */
+  contactArmDelayMs?: number;
 }
 
 export interface InputState {

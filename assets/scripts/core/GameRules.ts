@@ -24,6 +24,10 @@ interface PushSession {
   rewinding: boolean;
   releasedSuccessMs: number;
   lastStepMs: number;
+  /** Remaining wait for the walk glide to reach a newly contacted stone. */
+  contactArmMs: number;
+  /** Original wait duration, retained for the committed push diagnostic. */
+  contactArmDelayMs: number;
 }
 
 interface JumpRequest {
@@ -68,6 +72,8 @@ export class GameRules {
   private push: PushSession = this.emptyPush();
   private jumpRequest: JumpRequest | null = null;
   private previousDirection: Direction | 0 = 0;
+  /** Re-arms a direction held through a landing so continuation has no cadence gap. */
+  private landingResumeDirection: Direction | 0 = 0;
   private coyoteRemainingMs = 0;
   private coyoteArmed = false;
   private gravityAccumulatorMs = 0;
@@ -83,6 +89,7 @@ export class GameRules {
     this.push = this.emptyPush();
     this.jumpRequest = null;
     this.previousDirection = 0;
+    this.landingResumeDirection = 0;
     this.coyoteRemainingMs = 0;
     this.coyoteArmed = false;
     this.gravityAccumulatorMs = 0;
@@ -144,6 +151,8 @@ export class GameRules {
       rewinding: false,
       releasedSuccessMs: 0,
       lastStepMs: 0,
+      contactArmMs: 0,
+      contactArmDelayMs: 0,
     };
   }
 
@@ -217,6 +226,7 @@ export class GameRules {
     this.push = this.emptyPush();
     this.jumpRequest = null;
     this.previousDirection = 0;
+    this.landingResumeDirection = 0;
     this.coyoteRemainingMs = 0;
     this.coyoteArmed = false;
     if (this.history.length > 0) {
@@ -287,7 +297,14 @@ export class GameRules {
     if (this.state.won) return this.snapshot();
 
     const dir = this.direction(input);
-    const freshDirection = dir !== 0 && dir !== this.previousDirection;
+    let freshDirection = dir !== 0 && dir !== this.previousDirection;
+    if (this.landingResumeDirection !== 0) {
+      // A direction held all the way through a jump is semantically still held,
+      // but landing starts a fresh movement/push contact. Re-arm its edge once
+      // so the next fixed step can walk immediately or restart the 150ms gate.
+      if (dir === this.landingResumeDirection) freshDirection = true;
+      this.landingResumeDirection = 0;
+    }
     this.previousDirection = dir;
     const player = this.state.player;
 
@@ -434,21 +451,17 @@ export class GameRules {
       this.push.direction = dir;
       this.push.stoneId = stone.id;
       if (this.profile.id === 'web-demo') {
-        if (freshDirection || input.pressEdge === dir) {
-          // The 150ms activation gate supplies the planted wind-up; preloading
-          // the repeat timer lets the first committed push fire as soon as that
-          // wind-up completes, rather than waiting another full 801ms.
-          this.push.lastStepMs = this.profile.pushRepeatMs;
-        } else {
-          // A held direction has just walked into the stone. Preload only the
-          // ordinary walk glide window, then wait for the slower push cadence.
-          // Otherwise the next 60Hz tick commits a push while the renderer is
-          // still gliding the player towards the adjacent contact cell, which
-          // looks like the stone starts moving from more than one cell away.
-          this.push.lastStepMs = Math.max(
-            0,
-            this.profile.pushRepeatMs - this.profile.stepIntervalMs,
-          );
+        // The repeat timer is preloaded so the first push is governed by the
+        // planted-contact gate (150ms), not by an additional 801ms repeat.
+        this.push.lastStepMs = this.profile.pushRepeatMs;
+        if (!freshDirection && input.pressEdge !== dir) {
+          // A held direction has just committed the walk cell adjacent to the
+          // stone, but the renderer still has to glide across that cell. Do
+          // not start contact strain until that visual walk has arrived; this
+          // prevents the stone from beginning to move as soon as, or before,
+          // the sprite visibly touches it.
+          this.push.contactArmDelayMs = this.profile.stepIntervalMs;
+          this.push.contactArmMs = this.profile.stepIntervalMs;
         }
       }
     }
@@ -465,6 +478,13 @@ export class GameRules {
     if (!this.supports(player.x, player.y - 1)) {
       this.state.pushStrainMs = 0;
       this.push = this.emptyPush();
+      return;
+    }
+
+    if (this.push.contactArmMs > 0) {
+      this.push.contactArmMs = Math.max(0, this.push.contactArmMs - dt);
+      this.push.heldMs = 0;
+      this.state.pushStrainMs = 0;
       return;
     }
 
@@ -571,7 +591,11 @@ export class GameRules {
     stone.awake = true;
     this.state.player.x += dir;
     this.state.pushes++;
-    this.emit('push', stone.x, stone.y, { stoneId: stone.id });
+    this.emit('push', stone.x, stone.y, {
+      stoneId: stone.id,
+      contactHeldMs: this.push.heldMs,
+      contactArmDelayMs: this.push.contactArmDelayMs,
+    });
     if (targetY > 1 && this.stoneAt(targetX, targetY - 1)) {
       this.emit('stack', stone.x, stone.y, { stoneId: stone.id });
     }
@@ -740,9 +764,12 @@ export class GameRules {
     this.emit('land', player.x, player.y, { text: 'edge-land' });
     this.resolveSupportAfterMovement();
     this.commitCheckpoint();
-    // Walking into a direction at the landing tick keeps facing responsive;
-    // no extra step is auto-committed until the next cadence/edge.
-    if (dir !== 0) player.facing = dir;
+    // Re-arm a direction that was held through the fall; the next fixed step
+    // starts immediately instead of waiting a full movement cadence.
+    if (dir !== 0) {
+      player.facing = dir;
+      this.landingResumeDirection = dir;
+    }
   }
 
   private updateJump(dt: number, dir: Direction | 0): void {
@@ -774,6 +801,10 @@ export class GameRules {
         below.bounceSquashMs = FEEL.bounceLockMs;
         this.emit('bounce', below.x, below.y, { stoneId: below.id });
         this.startJump(true, dir);
+      } else if (dir !== 0) {
+        // Ordinary landing: preserve the held direction as a fresh edge for
+        // the next fixed step. Do not auto-move inside the landing tick.
+        this.landingResumeDirection = dir;
       }
     }
   }

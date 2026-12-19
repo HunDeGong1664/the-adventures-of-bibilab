@@ -18,6 +18,7 @@ const {
   gravityJumpArcOffset,
   gravityJumpFootY,
   gravityJumpHeightOffset,
+  jumpRenderFootX,
   pushEffortPose,
   pushFrictionDustVelocity,
   PUSH_DUST_EMIT_MS,
@@ -349,9 +350,12 @@ test('web-demo held walk into contact waits for visual contact before pushing', 
   assert.equal(game.snapshot().pushes, 0);
   hold(game, 1, 180);
   assert.equal(game.snapshot().player.x, 6);
-  assert.equal(stone(game, 'box').x, 7, 'contact push waits for the walk glide + push rhythm');
+  assert.equal(stone(game, 'box').x, 7, 'contact strain waits for the walk glide to finish');
   assert.equal(game.snapshot().pushes, 0);
   hold(game, 1, 100);
+  assert.equal(stone(game, 'box').x, 7, 'the full 150ms contact gate still has to run after visual arrival');
+  assert.equal(game.snapshot().pushes, 0);
+  hold(game, 1, 170);
   assert.equal(stone(game, 'box').x, 8);
   assert.equal(game.snapshot().player.x, 7);
   assert.equal(game.snapshot().pushes, 1);
@@ -912,12 +916,198 @@ test('round 7 friction dust always travels opposite the push direction', () => {
   assert.equal(pushFrictionDustVelocity(-1, 1).vxCellsPerSecond, 1.20);
 });
 
-test('round 7 build fingerprint, multi-touch jump and dust wiring remain in source', async () => {
+test('round 8 held direction resumes on the first fixed step after jump landing', () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+
+  game.jump();
+  let landed = false;
+  for (let i = 0; i < 40; i++) {
+    game.advance(FIXED_STEP_MS, { left: false, right: true });
+    game.drainEvents();
+    if (!game.snapshot().player.airborne) {
+      landed = true;
+      break;
+    }
+  }
+  assert.equal(landed, true);
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 1]);
+
+  // The direction was held through the jump: no extra 267ms cadence wait may
+  // be inserted after landing before the next committed walking step.
+  const before = game.snapshot();
+  game.advance(FIXED_STEP_MS, { left: false, right: true });
+  game.drainEvents();
+  const after = game.snapshot();
+  assert.equal(after.moves, before.moves + 1);
+  assert.deepEqual([after.player.x, after.player.y], [4, 1]);
+
+  // Jump input is likewise accepted on the first grounded tick after landing;
+  // there is no post-landing input lock.
+  game.jump();
+  game.advance(FIXED_STEP_MS, { left: false, right: false });
+  const jumped = game.snapshot();
+  assert.equal(jumped.player.airborne, true);
+  assert.ok(jumped.player.jumpElapsedMs > 0);
+});
+
+test('round 8 first push event commits only after exactly 150ms grounded contact', () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'contact-box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  const input = { left: false, right: true };
+  let pushEvent = null;
+
+  for (let elapsedMs = 1; elapsedMs <= 200; elapsedMs++) {
+    game.advance(1, input);
+    const events = game.drainEvents();
+    const event = events.find((candidate) => candidate.type === 'push');
+    if (event) {
+      pushEvent = event;
+      assert.equal(elapsedMs, 150, 'first committed push must occur at the 150ms gate');
+      break;
+    }
+    assert.equal(stone(game, 'contact-box').x, 3, `stone moved before 150ms at ${elapsedMs}ms`);
+  }
+
+  assert.ok(pushEvent, 'expected one push event');
+  assert.equal(pushEvent.contactHeldMs, 150);
+  assert.equal(pushEvent.contactArmDelayMs, 0);
+  assert.equal(game.snapshot().pushes, 1);
+  assert.equal(stone(game, 'contact-box').x, 4);
+});
+
+test('round 8 held walk-in waits for visual arrival, then a full 150ms contact', () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 5, y: 1 };
+    level.stones = [{ id: 'walk-contact-box', x: 7, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  const input = { left: false, right: true };
+  let pushEvent = null;
+
+  for (let elapsedMs = 1; elapsedMs <= 500; elapsedMs++) {
+    game.advance(1, input);
+    const events = game.drainEvents();
+    const event = events.find((candidate) => candidate.type === 'push');
+    if (event) {
+      pushEvent = event;
+      assert.equal(
+        elapsedMs,
+        267 + 150 + 1,
+        'walk glide (267ms) must finish before the 150ms contact gate commits',
+      );
+      break;
+    }
+    if (elapsedMs === 200) {
+      assert.equal(game.snapshot().pushStrainMs, 0, 'no wind-up before the sprite reaches contact');
+    }
+    assert.equal(stone(game, 'walk-contact-box').x, 7, `stone moved too early at ${elapsedMs}ms`);
+  }
+
+  assert.ok(pushEvent, 'expected one walk-in push event');
+  assert.equal(pushEvent.contactHeldMs, 150);
+  assert.equal(pushEvent.contactArmDelayMs, 267);
+  assert.equal(game.snapshot().player.x, 7);
+  assert.equal(stone(game, 'walk-contact-box').x, 8);
+});
+
+test('round 8 undo restores the stone collision snapshot and renderer snap contract', async () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'undo-box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  hold(game, 1, 180);
+  assert.equal(game.snapshot().pushes, 1);
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 1]);
+  assert.equal(stone(game, 'undo-box').x, 4);
+
+  game.undo();
+  const restored = game.snapshot();
+  assert.equal(restored.pushes, 0);
+  assert.deepEqual([restored.player.x, restored.player.y], [2, 1]);
+  assert.deepEqual([stone(game, 'undo-box').x, stone(game, 'undo-box').y], [3, 1]);
+
   const gameMainSource = await readFile(new URL('../assets/scripts/GameMain.ts', import.meta.url), 'utf8');
-  assert.match(gameMainSource, /8daeca3d615739ba1bf89ce5b3fb56dbbed0492c/);
-  assert.match(gameMainSource, /r7 · 8daeca3\+/);
+  assert.match(gameMainSource, /this\.renderer\.snapToState\(this\.rules\.snapshot\(\)\)/);
+  const rendererSource = await readFile(new URL('../assets/scripts/render/GridRenderer.ts', import.meta.url), 'utf8');
+  assert.match(rendererSource, /snapToState\(state: WorldState\)/);
+  assert.match(rendererSource, /for \(const stone of state\.stones\)/);
+  assert.match(rendererSource, /this\.stonePositions\.get\(stone\.id\)[\s\S]*?position\.set\(center\)/);
+  assert.match(rendererSource, /this\.stones\.get\(stone\.id\)\?\.node\.setPosition\(center\)/);
+});
+
+test('round 8 jump render X follows the launch-landing chord and snaps on L001 landing', () => {
+  assert.equal(jumpRenderFootX(3, 4, 0, 430), 3);
+  assert.ok(Math.abs(jumpRenderFootX(3, 4, 215, 430) - 3.5) < 1e-9);
+  assert.equal(jumpRenderFootX(3, 4, 430, 430), 4);
+
+  const level = formalLevels.find((item) => item.id === 'L001');
+  assert.ok(level);
+  const game = new GameRules(WEB_DEMO_RULES_PROFILE);
+  game.load(structuredClone(level));
+  const right = { left: false, right: true };
+  for (let i = 0; i < 20; i++) {
+    advance(game, FIXED_STEP_MS, right);
+    if (game.snapshot().moves > 0) break;
+  }
+  advance(game, 50, idle);
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 2]);
+
+  game.jump();
+  let sawContinuousChord = false;
+  let landed = false;
+  for (let i = 0; i < 40; i++) {
+    advance(game, FIXED_STEP_MS, right);
+    const state = game.snapshot();
+    const player = state.player;
+    if (player.airborne) {
+      const renderX = jumpRenderFootX(
+        player.jumpStartX,
+        player.landingX,
+        player.jumpElapsedMs,
+        player.jumpDurationMs,
+      );
+      assert.ok(renderX >= player.jumpStartX && renderX <= player.landingX);
+      if (renderX > player.jumpStartX + 0.1 && renderX < player.landingX - 0.1) {
+        sawContinuousChord = true;
+      }
+    } else {
+      landed = true;
+      assert.deepEqual([player.x, player.y], [4, 3]);
+      break;
+    }
+  }
+  assert.equal(landed, true);
+  assert.equal(sawContinuousChord, true);
+
+  const rendererSource = readFile(new URL('../assets/scripts/render/GridRenderer.ts', import.meta.url), 'utf8');
+  return rendererSource.then((source) => {
+    assert.match(source, /jumpRenderFootX\(/);
+    assert.match(source, /const justLanded = this\.playerWasAirborne && !player\.airborne/);
+    assert.match(source, /if \(!this\.playerSnapped \|\| justLanded\)/);
+  });
+});
+
+test('round 8 build fingerprint, diagnostics and earlier touch/dust wiring remain in source', async () => {
+  const gameMainSource = await readFile(new URL('../assets/scripts/GameMain.ts', import.meta.url), 'utf8');
+  assert.match(gameMainSource, /5fbbedcafba121e0e402c7575c0c8d302ff455cc/);
+  assert.match(gameMainSource, /r8 · 5fbbedc\+/);
   assert.match(gameMainSource, /\[Bibilab\] build\/rules fingerprint/);
+  assert.match(gameMainSource, /\[Bibilab\] push committed/);
+  assert.match(gameMainSource, /contactHeldMs:\s*Math\.round\(event\.contactHeldMs/);
   assert.match(gameMainSource, /pushActivateMs:\s*WEB_DEMO_RULES_PROFILE\.pushActivateMs/);
+  assert.match(gameMainSource, /safe\.x \+ 118,\s*safe\.y \+ safe\.height - 84/);
 
   const touchSource = await readFile(new URL('../assets/scripts/input/TouchControls.ts', import.meta.url), 'utf8');
   assert.match(touchSource, /activePointers:\s*Set<number>/);
