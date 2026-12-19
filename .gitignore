@@ -12,6 +12,9 @@ node_modules/
 .tmp/
 *.log
 
+# User-uploaded playtest evidence and local attachments
+.attachments/
+
 # Editor/OS files
 .DS_Store
 Thumbs.db
