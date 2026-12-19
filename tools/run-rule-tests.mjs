@@ -21,6 +21,10 @@ const {
   jumpRenderFootX,
   pushEffortPose,
   pushFrictionDustVelocity,
+  stoneContactWindupPose,
+  stoneJumpCatchUpStep,
+  STONE_JUMP_CATCH_UP_MS,
+  STONE_JUMP_CATCH_UP_CELLS_PER_SECOND,
   PUSH_DUST_EMIT_MS,
   edgeFallFootY,
   edgeFallProgress,
@@ -1100,7 +1104,7 @@ test('round 9 jump landing already adjacent still uses the exact 150ms gate', ()
   assert.equal(pushEvent.contactHeldMs, 150);
 });
 
-test('round 9 renderer jump chord starts from displayed X and snaps lagging stones', async () => {
+test('round 9 renderer jump chord starts from displayed X; undo keeps hard snap', async () => {
   // A push glide can leave the displayed foot at 10.6 cells while the new
   // logical jump chord starts at cell 10. The render chord must preserve that
   // fractional launch position instead of popping to the logical integer.
@@ -1112,10 +1116,128 @@ test('round 9 renderer jump chord starts from displayed X and snaps lagging ston
   const rendererSource = await readFile(new URL('../assets/scripts/render/GridRenderer.ts', import.meta.url), 'utf8');
   assert.ok(rendererSource.includes('private jumpRenderStartXCells: number | null'));
   assert.ok(rendererSource.includes('this.jumpRenderStartXCells = this.displayedPlayer.x / this.cellSize - 0.5'));
-  assert.ok(rendererSource.includes('this.snapStonesToState(state)'));
   assert.ok(rendererSource.includes('const jumpStartXCells = this.jumpRenderStartXCells ?? player.jumpStartX'));
   assert.ok(rendererSource.includes('jumpStartXCells,'));
   assert.ok(rendererSource.includes('private snapStonesToState(state: WorldState): void'));
+});
+
+test('round 10 first 150ms of contact never moves stone horizontally at 1ms resolution', () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'windup-box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+
+  for (let elapsedMs = 1; elapsedMs < 150; elapsedMs++) {
+    game.advance(1, { left: false, right: true });
+    const events = game.drainEvents();
+    assert.equal(stone(game, 'windup-box').x, 3, `stone moved before 150ms at t=${elapsedMs}`);
+    assert.equal(game.snapshot().player.x, 2, `player moved before 150ms at t=${elapsedMs}`);
+    assert.equal(game.snapshot().pushes, 0, `push committed before 150ms at t=${elapsedMs}`);
+    assert.equal(events.some((event) => event.type === 'push'), false);
+  }
+
+  game.advance(1, { left: false, right: true });
+  const pushEvent = game.drainEvents().find((event) => event.type === 'push');
+  assert.ok(pushEvent, 'the exact 150ms tick commits the first push');
+  assert.equal(pushEvent.contactHeldMs, 150);
+  assert.equal(stone(game, 'windup-box').x, 4);
+  assert.equal(game.snapshot().player.x, 3);
+  assert.equal(game.snapshot().pushes, 1);
+
+  const firstFramePose = stoneContactWindupPose(1, 1);
+  assert.ok(Math.abs(firstFramePose.windup - 1 / 150) < 1e-12);
+  assert.ok(firstFramePose.scaleX > 1.02, 'stone compression is visible on the first frame');
+  assert.ok(firstFramePose.scaleY < 0.98, 'stone vertical compression is visible on the first frame');
+  assert.equal(stoneContactWindupPose(0).active, false);
+  assert.equal(stoneContactWindupPose(150).windup, 1);
+});
+
+test('round 10 jumping during push glide catches the stone smoothly without teleport or overlap', async () => {
+  assert.equal(STONE_JUMP_CATCH_UP_MS, 190);
+  assert.ok(Math.abs(STONE_JUMP_CATCH_UP_CELLS_PER_SECOND - 1000 / 190) < 1e-12);
+
+  // One 30fps frame may advance roughly 0.175 cell at catch-up speed, never
+  // the full one-cell delta produced by the old hard snap.
+  const first30FpsStep = stoneJumpCatchUpStep(6, 7, 1000 / 30);
+  assert.ok(first30FpsStep > 6);
+  assert.ok(first30FpsStep < 6.2);
+
+  let fractionalX = 6;
+  let maxFrameDelta = 0;
+  for (let frame = 0; frame < 12; frame++) {
+    const nextX = stoneJumpCatchUpStep(fractionalX, 7, 1000 / 60);
+    maxFrameDelta = Math.max(maxFrameDelta, nextX - fractionalX);
+    fractionalX = nextX;
+  }
+  assert.equal(fractionalX, 7);
+  assert.ok(maxFrameDelta < 0.1, `a 60fps catch-up frame moved too far: ${maxFrameDelta}`);
+
+  // Rule fixture: the first heavy push has just committed (player 3, stone 4),
+  // then jump-right lands on top of that same stone at (4,2).
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'jump-catch-box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  hold(game, 1, 150);
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 1]);
+  assert.equal(stone(game, 'jump-catch-box').x, 4);
+
+  game.jump();
+  let landed = false;
+  for (let frame = 0; frame < 40; frame++) {
+    advance(game, FIXED_STEP_MS, { left: false, right: true });
+    game.drainEvents();
+    if (!game.snapshot().player.airborne) {
+      landed = true;
+      break;
+    }
+  }
+  assert.equal(landed, true);
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [4, 2]);
+
+  // Render geometry contract for the worst-case full-cell glide remainder.
+  // The catch-up stone moves right faster than the launch chord; after it
+  // reaches the authoritative cell, the jump arc has already cleared its top.
+  const playerHalfWidthCells = 0.42;
+  const stoneHalfWidthCells = 0.455;
+  const stoneTopY = 1.5 + stoneHalfWidthCells;
+  for (let elapsedMs = 0; elapsedMs <= 430; elapsedMs++) {
+    const progress = elapsedMs / 430;
+    const playerCenterX = jumpRenderFootX(2, 4, elapsedMs, 430) + 0.5;
+    const stoneCenterX = 3.5 + Math.min(
+      1,
+      STONE_JUMP_CATCH_UP_CELLS_PER_SECOND * elapsedMs / 1000,
+    );
+    const horizontalOverlap = Math.abs(stoneCenterX - playerCenterX)
+      < playerHalfWidthCells + stoneHalfWidthCells;
+    const footY = 1 + progress + gravityJumpArcOffset(progress, 1.35);
+    const playerBottomY = footY + 0.03;
+    const verticalOverlap = playerBottomY < stoneTopY;
+    assert.equal(
+      horizontalOverlap && verticalOverlap,
+      false,
+      `jump chord intersects catch-up stone at ${elapsedMs}ms`,
+    );
+  }
+
+  const rendererSource = await readFile(new URL('../assets/scripts/render/GridRenderer.ts', import.meta.url), 'utf8');
+  const boundaryStart = rendererSource.indexOf('const jumpBoundary');
+  assert.ok(boundaryStart >= 0);
+  const boundaryEnd = rendererSource.indexOf('const pushDelta', boundaryStart);
+  assert.ok(boundaryEnd > boundaryStart);
+  const jumpBoundarySource = rendererSource.slice(boundaryStart, boundaryEnd);
+  assert.doesNotMatch(jumpBoundarySource, /snapStonesToState/);
+  assert.match(jumpBoundarySource, /this\.stoneJumpCatchUpIds\.add\(stone\.id\)/);
+  assert.match(rendererSource, /STONE_JUMP_CATCH_UP_CELLS_PER_SECOND/);
+  assert.match(rendererSource, /this\.glideToward\(previous, target, dtMs, stoneSpeed\)/);
+  assert.match(rendererSource, /const pushedContactStoneId = state\.pushStrainMs > 0/);
+  assert.match(rendererSource, /stone\.id === pushedContactStoneId/);
+  assert.match(rendererSource, /stoneContactWindupPose\(state\.pushStrainMs, time\)/);
+  assert.match(rendererSource, /state\.pushStrainMs < PUSH_WINDUP_MS/);
 });
 
 test('round 8 undo restores the stone collision snapshot and renderer snap contract', async () => {
@@ -1197,10 +1319,10 @@ test('round 8 jump render X follows the launch-landing chord and snaps on L001 l
   });
 });
 
-test('round 9 build fingerprint, diagnostics and earlier touch/dust wiring remain in source', async () => {
+test('round 10 build fingerprint, diagnostics and earlier touch/dust wiring remain in source', async () => {
   const gameMainSource = await readFile(new URL('../assets/scripts/GameMain.ts', import.meta.url), 'utf8');
-  assert.match(gameMainSource, /4ea15dac7357d100f0cb239b15fbfb253d81c822/);
-  assert.match(gameMainSource, /r9 · 4ea15da\+/);
+  assert.match(gameMainSource, /e2f9fba85c2bce45e7c103c2627d27e60eaf52e0/);
+  assert.match(gameMainSource, /r10 · e2f9fba\+/);
   assert.match(gameMainSource, /\[Bibilab\] build\/rules fingerprint/);
   assert.match(gameMainSource, /\[Bibilab\] push committed/);
   assert.match(gameMainSource, /contactHeldMs:\s*Math\.round\(event\.contactHeldMs/);

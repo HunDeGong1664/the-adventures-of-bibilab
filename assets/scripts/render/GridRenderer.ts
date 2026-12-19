@@ -16,6 +16,8 @@ import {
   playerShadowFootY,
   pushEffortPose,
   pushFrictionDustVelocity,
+  stoneContactWindupPose,
+  STONE_JUMP_CATCH_UP_CELLS_PER_SECOND,
   PUSH_DUST_EMIT_MS,
   PUSH_WINDUP_MS,
   SWEAT_CYCLE_MS,
@@ -130,6 +132,8 @@ export class GridRenderer {
   private highQuality = true;
   private displayedPlayer = new Vec3();
   private stonePositions = new Map<string, Vec3>();
+  /** Stones whose interrupted push glide must smoothly catch up after a jump. */
+  private stoneJumpCatchUpIds = new Set<string>();
   private lastEventId = 0;
   private bumpMs = 0;
   /**
@@ -414,6 +418,7 @@ export class GridRenderer {
     this.playerSnapped = true;
     this.playerNode.setPosition(spawnFoot);
     this.stonePositions.clear();
+    this.stoneJumpCatchUpIds.clear();
     this.stones.clear();
     this.stoneLayer.removeAllChildren();
     for (const stoneSpawn of level.stones) {
@@ -451,6 +456,7 @@ export class GridRenderer {
     this.sweatAnimMs = 0;
     this.pushDustEmitMs = 0;
     this.bumpMs = 0;
+    this.stoneJumpCatchUpIds.clear();
 
     const foot = this.cellFoot(state.player.x, state.player.y);
     this.displayedPlayer.set(foot);
@@ -790,12 +796,13 @@ export class GridRenderer {
   }
 
   /**
-   * Looping friction dust at the stone's bottom contact edge. The velocity is
-   * always opposite the push direction; emission stops on the first frame the
-   * grounded push strain returns to zero, leaving only short-lived motes.
+   * Dust at the stone's bottom contact edge. During the 150ms wind-up small
+   * motes gather at both lower corners; once the heavy glide starts, friction
+   * dust streams opposite the push direction. Emission stops on the first
+   * frame grounded push strain returns to zero.
    */
   private spawnPushFrictionDust(state: WorldState, dtMs: number): void {
-    if (state.pushStrainMs < PUSH_WINDUP_MS) {
+    if (state.pushStrainMs <= 0) {
       this.pushDustEmitMs = 0;
       return;
     }
@@ -807,12 +814,35 @@ export class GridRenderer {
       return;
     }
 
+    const windup = state.pushStrainMs < PUSH_WINDUP_MS;
+    const emitInterval = windup ? 42 : PUSH_DUST_EMIT_MS;
     this.pushDustEmitMs += Math.min(Math.max(dtMs, 1), 50);
-    if (this.pushDustEmitMs < PUSH_DUST_EMIT_MS) return;
-    this.pushDustEmitMs %= PUSH_DUST_EMIT_MS;
+    if (this.pushDustEmitMs < emitInterval) return;
+    this.pushDustEmitMs %= emitInterval;
 
     const s = this.cellSize;
     const stonePosition = this.stonePositions.get(stone.id) ?? this.cellCenter(stone.x, stone.y);
+    if (windup) {
+      // Three small puffs alternate between both lower corners and drift
+      // slightly inward/upward, making the pre-move strain visible early.
+      for (let i = 0; i < 3; i++) {
+        const side = i === 0 ? -1 : i === 1 ? 1 : (this.randomUnit() < 0.5 ? -1 : 1);
+        const life = 190 + this.randomUnit() * 150;
+        this.addEffect({
+          x: stonePosition.x + side * s * (0.28 + this.randomUnit() * 0.08),
+          y: stonePosition.y - s * (0.39 + this.randomUnit() * 0.045),
+          vx: -side * (0.06 + this.randomUnit() * 0.16),
+          vy: 0.08 + this.randomUnit() * 0.20,
+          life,
+          maxLife: life,
+          size: s * (0.024 + this.randomUnit() * 0.026),
+          color: new Color(216, 198, 164, 142),
+          kind: 'dust',
+        });
+      }
+      return;
+    }
+
     for (let i = 0; i < 2; i++) {
       const random = this.randomUnit();
       const velocity = pushFrictionDustVelocity(direction, random);
@@ -976,10 +1006,25 @@ export class GridRenderer {
       // one-frame horizontal pop into the stone.
       this.jumpRenderStartXCells = this.displayedPlayer.x / this.cellSize - 0.5;
       this.playerGlideIsPush = false;
-      // A jump cancels the push session. Stones must not remain frozen halfway
-      // between the old and committed grid cells while collision has moved on.
-      this.snapStonesToState(state);
+      // A jump cancels the push session, but a committed stone may still be in
+      // its slow 801ms glide. Never hard-snap that fractional position one full
+      // cell; mark it for a short smooth catch-up instead. The moving stone
+      // opens the contact gap while the jump arc rises over its top.
+      this.stoneJumpCatchUpIds.clear();
+      for (const stone of state.stones) {
+        const position = this.stonePositions.get(stone.id);
+        const center = this.cellCenter(stone.x, stone.y);
+        if (position && Math.abs(position.x - center.x) > 0.001) {
+          this.stoneJumpCatchUpIds.add(stone.id);
+        }
+      }
     }
+
+    const pushContactDirection = player.facing < 0 ? -1 : 1;
+    const pushedContactStoneId = state.pushStrainMs > 0
+      ? state.stones.find((candidate) =>
+        candidate.x === player.x + pushContactDirection && candidate.y === player.y)?.id ?? null
+      : null;
 
     for (const stone of state.stones) {
       const visual = this.stones.get(stone.id);
@@ -990,6 +1035,8 @@ export class GridRenderer {
         target.y += Math.sin(Math.PI * Math.max(0, Math.min(1, t))) * this.cellSize * 0.35;
       }
       const previous = this.stonePositions.get(stone.id);
+      const jumpCatchUp = this.stoneJumpCatchUpIds.has(stone.id);
+      let horizontalPush = false;
       if (!previous) {
         this.stonePositions.set(stone.id, target.clone());
         visual.node.setPosition(target);
@@ -998,9 +1045,12 @@ export class GridRenderer {
         // and player stay visually attached for the full 801ms push cadence.
         // Releasing the direction freezes the interpolated stone immediately:
         // a committed grid target must not keep gliding as if still pushed.
+        // A jump boundary is the explicit exception: its stone keeps moving
+        // through the short catch-up set instead of freezing or snapping.
         // Vertical settling and ice slides retain their own faster motion.
-        const horizontalPush = Math.abs(target.x - previous.x) > 0.001;
+        horizontalPush = Math.abs(target.x - previous.x) > 0.001;
         const freezeReleasedPushX = horizontalPush
+          && !jumpCatchUp
           && stone.material !== 'ice'
           && state.pushStrainMs <= 0;
         if (freezeReleasedPushX) {
@@ -1013,12 +1063,21 @@ export class GridRenderer {
             this.glideCellsPerSecond * this.cellSize,
           );
         } else {
-          const stoneSpeed = stone.material === 'ice'
-            ? this.iceGlideCellsPerSecond
-            : horizontalPush
-              ? this.pushGlideCellsPerSecond
-              : this.glideCellsPerSecond;
+          const stoneSpeed = jumpCatchUp
+            ? STONE_JUMP_CATCH_UP_CELLS_PER_SECOND
+            : stone.material === 'ice'
+              ? this.iceGlideCellsPerSecond
+              : horizontalPush
+                ? this.pushGlideCellsPerSecond
+                : this.glideCellsPerSecond;
           this.glideToward(previous, target, dtMs, stoneSpeed);
+          if (
+            jumpCatchUp
+            && Math.abs(previous.x - target.x) <= 0.001
+            && Math.abs(previous.y - target.y) <= 0.001
+          ) {
+            this.stoneJumpCatchUpIds.delete(stone.id);
+          }
         }
         visual.node.setPosition(previous);
       }
@@ -1115,7 +1174,29 @@ export class GridRenderer {
       g.lineJoin = Graphics.LineJoin.MITER;
 
       const squash = stone.bounceSquashMs > 0 ? Math.sin(Math.PI * (1 - stone.bounceSquashMs / 180)) : 0;
-      visual.node.setScale(1 + squash * 0.07, 1 - squash * 0.09, 1);
+      const contactPose = stone.id === pushedContactStoneId
+        ? stoneContactWindupPose(state.pushStrainMs, time)
+        : null;
+      let stoneScaleX = 1 + squash * 0.07;
+      let stoneScaleY = 1 - squash * 0.09;
+      if (contactPose) {
+        stoneScaleX *= contactPose.scaleX;
+        stoneScaleY *= contactPose.scaleY;
+      }
+      if (horizontalPush && stone.material !== 'ice') {
+        // Edge stretch keeps the first slow glide frames readable even when
+        // the center has moved less than one device pixel. It does not alter
+        // the center path or the deterministic push timing.
+        stoneScaleX *= 1.045;
+        stoneScaleY *= 0.972;
+      }
+      if (contactPose) {
+        // Compression should bear down onto the same bottom contact edge rather
+        // than shrinking symmetrically and visibly lifting the stone.
+        const anchoredY = visual.node.position.y + half * (stoneScaleY - 1);
+        visual.node.setPosition(visual.node.position.x, anchoredY, visual.node.position.z);
+      }
+      visual.node.setScale(stoneScaleX, stoneScaleY, 1);
     }
 
     const pushDelta = state.pushes - this.renderedPushes;
