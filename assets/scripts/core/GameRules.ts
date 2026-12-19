@@ -8,6 +8,7 @@ import {
   PRODUCT_RULES_PROFILE,
   RulesProfile,
   STONE_BODY_HALF_CELLS,
+  PLAYER_BODY_HALF_WIDTH_CELLS,
   StoneState,
   WorldState,
   cellKey,
@@ -59,6 +60,8 @@ function samePoint(a: { x: number; y: number }, x: number, y: number): boolean {
 }
 
 const STONE_POSE_EPSILON = 0.0001;
+/** Ignore sub-pixel body intersections caused by float pose rounding. */
+const PLAYER_STONE_CONTACT_SLOP_CELLS = 0.01;
 
 /**
  * Deterministic, engine-independent grid rules.
@@ -219,6 +222,39 @@ export class GameRules {
   private stoneOccupyingCell(x: number, y: number, ignoreStoneId?: string): StoneState | undefined {
     return this.state.stones.find((stone) =>
       stone.id !== ignoreStoneId && this.stoneMatchesCell(stone, x, y));
+  }
+
+  /**
+   * Horizontal player-sized collision query. The support/landing query above
+   * intentionally treats any AABB overlap as occupancy, but walking must not
+   * turn a frozen stone's sub-pixel penetration into the next cell into a
+   * phantom push while the player is still one full cell away.
+   */
+  private stoneBlocksPlayerCell(stone: StoneState, x: number, y: number): boolean {
+    if (this.profile.id !== 'web-demo'
+      || (!stone.poseLocked && stone.motionToX === undefined && stone.motionToY === undefined)) {
+      return samePoint(stone, x, y);
+    }
+    const stoneCenterX = stone.continuousX + 0.5;
+    const stoneCenterY = stone.continuousY + 0.5;
+    const playerCenterX = x + 0.5;
+    const playerCenterY = y + 0.5;
+    const reachX = STONE_BODY_HALF_CELLS + PLAYER_BODY_HALF_WIDTH_CELLS
+      - PLAYER_STONE_CONTACT_SLOP_CELLS;
+    const reachY = STONE_BODY_HALF_CELLS + PLAYER_BODY_HALF_WIDTH_CELLS
+      - PLAYER_STONE_CONTACT_SLOP_CELLS;
+    return Math.abs(stoneCenterX - playerCenterX) < reachX
+      && Math.abs(stoneCenterY - playerCenterY) < reachY;
+  }
+
+  private stoneBlockingPlayerCell(x: number, y: number): StoneState | undefined {
+    return this.state.stones.find((stone) => this.stoneBlocksPlayerCell(stone, x, y));
+  }
+
+  private canPlayerOccupy(x: number, y: number): boolean {
+    if (x < 0 || x >= 20 || y < 0 || y >= 12) return false;
+    if (!this.isWalkableTile(x, y)) return false;
+    return !this.stoneBlockingPlayerCell(x, y);
   }
 
   private isSolidTile(x: number, y: number): boolean {
@@ -432,7 +468,7 @@ export class GameRules {
   ): void {
     const player = this.state.player;
     const targetX = player.x + dir;
-    const stone = this.stoneOccupyingCell(targetX, player.y) ?? this.stoneAt(targetX, player.y);
+    const stone = this.stoneBlockingPlayerCell(targetX, player.y) ?? this.stoneAt(targetX, player.y);
 
     // A viable push/stack wins over the extra side-entry behavior. Otherwise
     // a stone at a well mouth would intercept product push sequences (L013).
@@ -472,9 +508,9 @@ export class GameRules {
           this.emit('step', player.x, player.y);
           this.commitCheckpoint();
         }
-      } else if (this.canOccupy(targetX, player.y - 1) && this.supports(targetX, player.y - 2)
+      } else if (this.canPlayerOccupy(targetX, player.y - 1) && this.supports(targetX, player.y - 2)
         && readyToStep) {
-        if (this.profile.id === 'web-demo' && this.canOccupy(targetX, player.y)) {
+        if (this.profile.id === 'web-demo' && this.canPlayerOccupy(targetX, player.y)) {
           // Play-test round 4: leaving a stone/ledge edge must not teleport
           // the sprite straight onto the lower cell. Commit the horizontal
           // step into the edge air cell, then play an explicit falling state
@@ -604,7 +640,7 @@ export class GameRules {
   }
 
   private canWalkTo(x: number, y: number): boolean {
-    if (!this.canOccupy(x, y)) return false;
+    if (!this.canPlayerOccupy(x, y)) return false;
     // Walking only crosses flat ground. One-cell rises require jump.
     return this.supports(x, y - 1);
   }

@@ -1451,6 +1451,75 @@ test('push effort pose loops brace/stride and release freezes both rule and glid
   assert.equal(game.snapshot().pushStrainMs, 0);
 });
 
+test('round 12 a fractional stone edge does not start a phantom push one cell early', () => {
+  // Replays the f157–f192 play-test sequence: after a jump-interrupted push,
+  // the stone is frozen at x=4.13 while its anchor is x=4. A held-left player
+  // returning from x=7 must first walk into x=5. The stone's 0.085-cell AABB
+  // penetration into cell x=5 is not a body-width contact from x=6.
+  const game = webRules(0, (level) => {
+    level.player = { x: 7, y: 1 };
+    level.stones = [{ id: 'fractional-contact', x: 4, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+  const fractional = game.state.stones.find((item) => item.id === 'fractional-contact');
+  assert.ok(fractional);
+  fractional.continuousX = 4.13;
+  fractional.continuousY = 1;
+  fractional.poseLocked = true;
+  game.state.moves = 10;
+  game.state.pushes = 4;
+
+  for (let i = 0; i < 20; i++) {
+    game.advance(FIXED_STEP_MS, { left: true });
+    game.drainEvents();
+  }
+  assert.equal(game.snapshot().player.x, 5, 'the marginal neighboring cell remains walkable');
+  assert.equal(game.snapshot().moves, 12);
+  assert.equal(game.snapshot().pushes, 4);
+  assert.equal(fractional.x, 4);
+  assert.equal(fractional.continuousX, 4.13);
+
+  let firstPushFromX = null;
+  for (let i = 0; i < 60 && firstPushFromX === null; i++) {
+    const beforeX = game.snapshot().player.x;
+    game.advance(FIXED_STEP_MS, { left: true });
+    const pushed = game.drainEvents().some((event) => event.type === 'push');
+    if (pushed) firstPushFromX = beforeX;
+  }
+  assert.equal(firstPushFromX, 5, 'contact starts only from the adjacent cell');
+  assert.equal(game.snapshot().pushes, 5);
+  assert.equal(game.snapshot().player.x, 4);
+  assert.equal(fractional.x, 3);
+  assert.equal(fractional.motionFromX, 4.13);
+  assert.equal(fractional.motionToX, 3.13);
+
+  for (let i = 0; i < 6; i++) {
+    game.advance(FIXED_STEP_MS, { left: true });
+    game.drainEvents();
+  }
+  assert.ok(
+    fractional.continuousX < 4.13 && fractional.continuousX > 4.0,
+    'the committed push glide remains attached to the held session and advances',
+  );
+
+  let secondPushSeen = false;
+  for (let i = 0; i < 60; i++) {
+    game.advance(FIXED_STEP_MS, { left: true });
+    const pushed = game.drainEvents().some((event) => event.type === 'push');
+    if (pushed && game.snapshot().pushes === 6) {
+      secondPushSeen = true;
+      break;
+    }
+  }
+  assert.equal(secondPushSeen, true, 'the same held gesture can continue the next push');
+  assert.equal(game.snapshot().moves, 12, 'no orphaned session lets the player walk into the stone');
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 1]);
+  assert.equal(fractional.x, 2);
+  assert.equal(fractional.motionFromX, 3.13);
+  assert.equal(fractional.motionToX, 2.13);
+});
+
 test('web-demo ice stone still slides to the end blocker after one push', () => {
   const game = webRules(2, (level) => {
     level.player = { x: 4, y: 1 };
