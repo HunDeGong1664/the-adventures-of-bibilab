@@ -74,6 +74,8 @@ export class GameRules {
   private previousDirection: Direction | 0 = 0;
   /** Re-arms a direction held through a landing so continuation has no cadence gap. */
   private landingResumeDirection: Direction | 0 = 0;
+  /** Render-space walk glide still owed by the latest committed walking cell. */
+  private walkGlideRemainingMs = 0;
   private coyoteRemainingMs = 0;
   private coyoteArmed = false;
   private gravityAccumulatorMs = 0;
@@ -90,6 +92,7 @@ export class GameRules {
     this.jumpRequest = null;
     this.previousDirection = 0;
     this.landingResumeDirection = 0;
+    this.walkGlideRemainingMs = 0;
     this.coyoteRemainingMs = 0;
     this.coyoteArmed = false;
     this.gravityAccumulatorMs = 0;
@@ -227,6 +230,7 @@ export class GameRules {
     this.jumpRequest = null;
     this.previousDirection = 0;
     this.landingResumeDirection = 0;
+    this.walkGlideRemainingMs = 0;
     this.coyoteRemainingMs = 0;
     this.coyoteArmed = false;
     if (this.history.length > 0) {
@@ -293,6 +297,9 @@ export class GameRules {
     const dt = Math.min(dtMs, 100);
     this.state.elapsedMs += dt;
     this.updateStoneTimers(dt);
+    if (this.walkGlideRemainingMs > 0) {
+      this.walkGlideRemainingMs = Math.max(0, this.walkGlideRemainingMs - dt);
+    }
 
     if (this.state.won) return this.snapshot();
 
@@ -454,15 +461,24 @@ export class GameRules {
         // The repeat timer is preloaded so the first push is governed by the
         // planted-contact gate (150ms), not by an additional 801ms repeat.
         this.push.lastStepMs = this.profile.pushRepeatMs;
+        let visualContactArmMs = 0;
         if (!freshDirection && input.pressEdge !== dir) {
           // A held direction has just committed the walk cell adjacent to the
           // stone, but the renderer still has to glide across that cell. Do
           // not start contact strain until that visual walk has arrived; this
           // prevents the stone from beginning to move as soon as, or before,
           // the sprite visibly touches it.
-          this.push.contactArmDelayMs = this.profile.stepIntervalMs;
-          this.push.contactArmMs = this.profile.stepIntervalMs;
+          visualContactArmMs = this.profile.stepIntervalMs;
+        } else if (this.walkGlideRemainingMs > 0) {
+          // A released/re-pressed edge (or landing re-arm) can create the push
+          // session while the previous walk is still on screen. Wait for that
+          // same render glide instead of letting the 150ms rule gate start
+          // before the sprite has visually reached the stone. Add the current
+          // tick because the arm update below consumes this tick once.
+          visualContactArmMs = this.walkGlideRemainingMs + dt;
         }
+        this.push.contactArmDelayMs = visualContactArmMs;
+        this.push.contactArmMs = visualContactArmMs;
       }
     }
     this.push.rewinding = false;
@@ -551,6 +567,9 @@ export class GameRules {
   private movePlayer(x: number, y: number): void {
     this.state.player.x = x;
     this.state.player.y = y;
+    if (this.profile.id === 'web-demo') {
+      this.walkGlideRemainingMs = this.profile.stepIntervalMs;
+    }
   }
 
   /** Pure destination query for push/stack precedence; does not mutate state. */

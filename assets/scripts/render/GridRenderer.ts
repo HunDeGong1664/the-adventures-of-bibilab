@@ -151,6 +151,9 @@ export class GridRenderer {
   private walkAnimMs = 0;
   private playerSquashMs = 0;
   private playerWasAirborne = false;
+  /** Render-space X captured at launch, so a lagging walk/push glide cannot snap the chord. */
+  private jumpRenderStartXCells: number | null = null;
+  private lastJumpElapsedMs = 0;
   /** Distinguishes slow push-cell glide from ordinary walking glide. */
   private playerGlideIsPush = false;
   /** Accumulates render time while push strain is active, driving sweat drops. */
@@ -397,6 +400,8 @@ export class GridRenderer {
     this.walkAnimMs = 0;
     this.playerSquashMs = 0;
     this.playerWasAirborne = false;
+    this.jumpRenderStartXCells = null;
+    this.lastJumpElapsedMs = 0;
     this.playerGlideIsPush = false;
     this.pushDustEmitMs = 0;
     this.sweatAnimMs = 0;
@@ -439,6 +444,8 @@ export class GridRenderer {
     this.playerSnapped = true;
     this.playerGlideIsPush = false;
     this.playerWasAirborne = state.player.airborne;
+    this.jumpRenderStartXCells = null;
+    this.lastJumpElapsedMs = state.player.jumpElapsedMs;
     this.walkAnimMs = 0;
     this.playerSquashMs = 0;
     this.sweatAnimMs = 0;
@@ -449,6 +456,14 @@ export class GridRenderer {
     this.displayedPlayer.set(foot);
     this.playerNode.setPosition(foot);
 
+    this.snapStonesToState(state);
+
+    this.effects = [];
+    this.fxGraphics.clear();
+  }
+
+  /** Snap interpolated stone nodes to their authoritative grid cells. */
+  private snapStonesToState(state: WorldState): void {
     for (const stone of state.stones) {
       const center = this.cellCenter(stone.x, stone.y);
       const position = this.stonePositions.get(stone.id);
@@ -456,9 +471,6 @@ export class GridRenderer {
       else this.stonePositions.set(stone.id, center.clone());
       this.stones.get(stone.id)?.node.setPosition(center);
     }
-
-    this.effects = [];
-    this.fxGraphics.clear();
   }
 
   private drawTile(g: Graphics, type: string, x: number, y: number): void {
@@ -951,6 +963,24 @@ export class GridRenderer {
   render(state: WorldState, charge: number, dtMs: number, time: number): void {
     if (!this.level) return;
     this.drawScenery(time);
+
+    const player = state.player;
+    const jumpBoundary = !player.falling && player.airborne && (
+      !this.playerWasAirborne
+      || player.jumpElapsedMs + 0.001 < this.lastJumpElapsedMs
+    );
+    if (jumpBoundary) {
+      // Capture the actual on-screen foot before the chord can use the newer
+      // logical jumpStartX. A push/walk glide can still be behind its grid
+      // cell at this frame; resetting to the logical endpoint caused the
+      // one-frame horizontal pop into the stone.
+      this.jumpRenderStartXCells = this.displayedPlayer.x / this.cellSize - 0.5;
+      this.playerGlideIsPush = false;
+      // A jump cancels the push session. Stones must not remain frozen halfway
+      // between the old and committed grid cells while collision has moved on.
+      this.snapStonesToState(state);
+    }
+
     for (const stone of state.stones) {
       const visual = this.stones.get(stone.id);
       if (!visual) continue;
@@ -1088,7 +1118,6 @@ export class GridRenderer {
       visual.node.setScale(1 + squash * 0.07, 1 - squash * 0.09, 1);
     }
 
-    const player = state.player;
     const pushDelta = state.pushes - this.renderedPushes;
     if (pushDelta !== 0) {
       this.playerGlideIsPush = true;
@@ -1105,9 +1134,10 @@ export class GridRenderer {
     // and must not add jumpHeight again (the old chord + parabola + stale
     // baseline stack made stone-top jumps look like ground-then-stone-height).
     const justLanded = this.playerWasAirborne && !player.airborne;
+    const jumpStartXCells = this.jumpRenderStartXCells ?? player.jumpStartX;
     const continuousJumpXCells = player.airborne && !player.falling && player.jumpDurationMs > 0
       ? jumpRenderFootX(
-        player.jumpStartX,
+        jumpStartXCells,
         player.landingX,
         player.jumpElapsedMs,
         player.jumpDurationMs,
@@ -1129,6 +1159,7 @@ export class GridRenderer {
       this.displayedPlayer.set(targetFootX, footY, 0);
       this.playerSnapped = true;
       this.playerGlideIsPush = false;
+      this.jumpRenderStartXCells = null;
     } else if (continuousJumpXCells !== null) {
       // The jump owns both axes; do not feed its continuous X through the
       // slower walk/push glide or the sprite will lag behind collision.
@@ -1162,6 +1193,8 @@ export class GridRenderer {
       this.spawnLandFx();
     }
     this.playerWasAirborne = player.airborne;
+    if (!player.airborne) this.jumpRenderStartXCells = null;
+    this.lastJumpElapsedMs = player.jumpElapsedMs;
     if (this.playerSquashMs > 0) this.playerSquashMs = Math.max(0, this.playerSquashMs - dtMs);
 
     // Sweat only flows after sustained stone-contact strain; a quick tap that

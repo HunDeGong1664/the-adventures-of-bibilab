@@ -1020,6 +1020,104 @@ test('round 8 held walk-in waits for visual arrival, then a full 150ms contact',
   assert.equal(stone(game, 'walk-contact-box').x, 8);
 });
 
+test('round 9 fresh press during an unfinished walk glide waits for visual arrival', () => {
+  const game = webRules(0, (level) => {
+    level.grid[7] = 'ground';
+    level.player = { x: 5, y: 1 };
+    level.stones = [{ id: 'repress-box', x: 7, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+
+  // The first edge commits the immediate walk from x5 to x6. The renderer is
+  // still gliding that cell when the player releases and presses again 100ms
+  // later; that second press creates the stone session.
+  game.advance(1, { left: false, right: true, pressEdge: 1 });
+  game.drainEvents();
+  for (let elapsedMs = 2; elapsedMs <= 100; elapsedMs++) {
+    game.advance(1, idle);
+    game.drainEvents();
+  }
+
+  let pushEvent = null;
+  let pushAtMs = 0;
+  for (let elapsedMs = 101; elapsedMs <= 500; elapsedMs++) {
+    game.advance(1, { left: false, right: true, pressEdge: 1 });
+    const event = game.drainEvents().find((candidate) => candidate.type === 'push');
+    if (event) {
+      pushEvent = event;
+      pushAtMs = elapsedMs;
+      break;
+    }
+  }
+
+  assert.ok(pushEvent, 'expected the re-pressed walk-in to push');
+  // 167ms of the walk glide remain at the re-press tick, followed by the full
+  // 150ms planted contact gate. The arm's creation tick is included once.
+  assert.equal(pushAtMs, 418);
+  assert.equal(pushEvent.contactArmDelayMs, 168);
+  assert.equal(pushEvent.contactHeldMs, 150);
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [7, 1]);
+  assert.equal(stone(game, 'repress-box').x, 8);
+});
+
+test('round 9 jump landing already adjacent still uses the exact 150ms gate', () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 4, y: 1 };
+    level.stones = [{ id: 'landing-contact-box', x: 6, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+
+  game.jump();
+  let landedAtMs = 0;
+  for (let elapsedMs = 1; elapsedMs <= 800; elapsedMs++) {
+    game.advance(1, { left: false, right: true });
+    game.drainEvents();
+    if (!game.snapshot().player.airborne) {
+      landedAtMs = elapsedMs;
+      break;
+    }
+  }
+  assert.equal(landedAtMs, 430);
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [5, 1]);
+
+  let pushEvent = null;
+  let relativePushMs = 0;
+  for (let elapsedMs = landedAtMs + 1; elapsedMs <= landedAtMs + 400; elapsedMs++) {
+    game.advance(1, { left: false, right: true });
+    const event = game.drainEvents().find((candidate) => candidate.type === 'push');
+    if (event) {
+      pushEvent = event;
+      relativePushMs = elapsedMs - landedAtMs;
+      break;
+    }
+  }
+
+  assert.ok(pushEvent, 'expected landing-adjacent contact to push');
+  assert.equal(relativePushMs, 150);
+  assert.equal(pushEvent.contactArmDelayMs, 0);
+  assert.equal(pushEvent.contactHeldMs, 150);
+});
+
+test('round 9 renderer jump chord starts from displayed X and snaps lagging stones', async () => {
+  // A push glide can leave the displayed foot at 10.6 cells while the new
+  // logical jump chord starts at cell 10. The render chord must preserve that
+  // fractional launch position instead of popping to the logical integer.
+  assert.equal(jumpRenderFootX(10.6, 9, 0, 430), 10.6);
+  const afterOneFrame = jumpRenderFootX(10.6, 9, 33, 430);
+  assert.ok(afterOneFrame < 10.6);
+  assert.ok(afterOneFrame > 10.3);
+
+  const rendererSource = await readFile(new URL('../assets/scripts/render/GridRenderer.ts', import.meta.url), 'utf8');
+  assert.ok(rendererSource.includes('private jumpRenderStartXCells: number | null'));
+  assert.ok(rendererSource.includes('this.jumpRenderStartXCells = this.displayedPlayer.x / this.cellSize - 0.5'));
+  assert.ok(rendererSource.includes('this.snapStonesToState(state)'));
+  assert.ok(rendererSource.includes('const jumpStartXCells = this.jumpRenderStartXCells ?? player.jumpStartX'));
+  assert.ok(rendererSource.includes('jumpStartXCells,'));
+  assert.ok(rendererSource.includes('private snapStonesToState(state: WorldState): void'));
+});
+
 test('round 8 undo restores the stone collision snapshot and renderer snap contract', async () => {
   const game = webRules(0, (level) => {
     level.player = { x: 2, y: 1 };
@@ -1099,10 +1197,10 @@ test('round 8 jump render X follows the launch-landing chord and snaps on L001 l
   });
 });
 
-test('round 8 build fingerprint, diagnostics and earlier touch/dust wiring remain in source', async () => {
+test('round 9 build fingerprint, diagnostics and earlier touch/dust wiring remain in source', async () => {
   const gameMainSource = await readFile(new URL('../assets/scripts/GameMain.ts', import.meta.url), 'utf8');
-  assert.match(gameMainSource, /5fbbedcafba121e0e402c7575c0c8d302ff455cc/);
-  assert.match(gameMainSource, /r8 · 5fbbedc\+/);
+  assert.match(gameMainSource, /4ea15dac7357d100f0cb239b15fbfb253d81c822/);
+  assert.match(gameMainSource, /r9 · 4ea15da\+/);
   assert.match(gameMainSource, /\[Bibilab\] build\/rules fingerprint/);
   assert.match(gameMainSource, /\[Bibilab\] push committed/);
   assert.match(gameMainSource, /contactHeldMs:\s*Math\.round\(event\.contactHeldMs/);

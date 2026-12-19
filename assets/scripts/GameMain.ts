@@ -33,12 +33,12 @@ import { DESIGN_HEIGHT, DESIGN_WIDTH, calculateHudLayout, clampSafeRect } from '
 const { ccclass } = _decorator;
 
 /**
- * Manual build fingerprint for play-test packages. Round 8 starts from the
- * pushed snapshot 5fbbedc; the '+' means this build also contains the current
- * round-8 working-tree changes before the next snapshot/commit is generated.
+ * Manual build fingerprint for play-test packages. Round 9 starts from the
+ * pushed snapshot 4ea15da; the '+' means this build also contains the current
+ * round-9 working-tree changes before the next snapshot/commit is generated.
  */
-const BUILD_COMMIT = '5fbbedcafba121e0e402c7575c0c8d302ff455cc';
-const BUILD_LABEL = 'r8 · 5fbbedc+';
+const BUILD_COMMIT = '4ea15dac7357d100f0cb239b15fbfb253d81c822';
+const BUILD_LABEL = 'r9 · 4ea15da+';
 
 function makeLabel(parent: Node, name: string, x: number, y: number, width: number, fontSize: number): Label {
   const node = new Node(name);
