@@ -7,7 +7,15 @@ await compile();
 const require = createRequire(import.meta.url);
 const { normalizeLevel, normalizeLevelFile } = require('../.tmp/rules/core/LevelLoader.js');
 const { GameRules } = require('../.tmp/rules/core/GameRules.js');
-const { FIXED_STEP_MS, DirectionInputBuffer, FEEL, TouchChordState, WEB_DEMO_RULES_PROFILE } = require('../.tmp/rules/core/LevelTypes.js');
+const {
+  FIXED_STEP_MS,
+  DirectionInputBuffer,
+  FEEL,
+  TouchChordState,
+  WEB_DEMO_RULES_PROFILE,
+  STONE_BODY_HALF_CELLS,
+  PLAYER_BODY_HALF_WIDTH_CELLS,
+} = require('../.tmp/rules/core/LevelTypes.js');
 const { LevelFlow, LEVEL_WIN_TRANSITION_MS } = require('../.tmp/rules/core/LevelFlow.js');
 const {
   playerGroundBaselineY,
@@ -21,10 +29,6 @@ const {
   jumpRenderFootX,
   pushEffortPose,
   pushFrictionDustVelocity,
-  stoneContactWindupPose,
-  stoneJumpCatchUpStep,
-  STONE_JUMP_CATCH_UP_MS,
-  STONE_JUMP_CATCH_UP_CELLS_PER_SECOND,
   PUSH_DUST_EMIT_MS,
   edgeFallFootY,
   edgeFallProgress,
@@ -1146,47 +1150,59 @@ test('round 10 first 150ms of contact never moves stone horizontally at 1ms reso
   assert.equal(game.snapshot().player.x, 3);
   assert.equal(game.snapshot().pushes, 1);
 
-  const firstFramePose = stoneContactWindupPose(1, 1);
-  assert.ok(Math.abs(firstFramePose.windup - 1 / 150) < 1e-12);
-  assert.ok(firstFramePose.scaleX > 1.02, 'stone compression is visible on the first frame');
-  assert.ok(firstFramePose.scaleY < 0.98, 'stone vertical compression is visible on the first frame');
-  assert.equal(stoneContactWindupPose(0).active, false);
-  assert.equal(stoneContactWindupPose(150).windup, 1);
+  // The integer push is committed at 150ms, but the visible stone pose starts
+  // its deterministic 801ms heavy glide from the old continuous coordinate.
+  const committed = stone(game, 'windup-box');
+  assert.equal(committed.continuousX, 3);
+  assert.equal(committed.continuousY, 1);
+  assert.equal(committed.motionFromX, 3);
+  assert.equal(committed.motionToX, 4);
+  assert.equal(committed.motionDurationMs, 801);
+  assert.equal(committed.poseLocked, false);
 });
 
-test('round 10 jumping during push glide catches the stone smoothly without teleport or overlap', async () => {
-  assert.equal(STONE_JUMP_CATCH_UP_MS, 190);
-  assert.ok(Math.abs(STONE_JUMP_CATCH_UP_CELLS_PER_SECOND - 1000 / 190) < 1e-12);
-
-  // One 30fps frame may advance roughly 0.175 cell at catch-up speed, never
-  // the full one-cell delta produced by the old hard snap.
-  const first30FpsStep = stoneJumpCatchUpStep(6, 7, 1000 / 30);
-  assert.ok(first30FpsStep > 6);
-  assert.ok(first30FpsStep < 6.2);
-
-  let fractionalX = 6;
-  let maxFrameDelta = 0;
-  for (let frame = 0; frame < 12; frame++) {
-    const nextX = stoneJumpCatchUpStep(fractionalX, 7, 1000 / 60);
-    maxFrameDelta = Math.max(maxFrameDelta, nextX - fractionalX);
-    fractionalX = nextX;
-  }
-  assert.equal(fractionalX, 7);
-  assert.ok(maxFrameDelta < 0.1, `a 60fps catch-up frame moved too far: ${maxFrameDelta}`);
-
-  // Rule fixture: the first heavy push has just committed (player 3, stone 4),
-  // then jump-right lands on top of that same stone at (4,2).
+test('round 11 jumping during push glide freezes the stone and keeps logic/render aligned', () => {
   const game = webRules(0, (level) => {
     level.player = { x: 2, y: 1 };
-    level.stones = [{ id: 'jump-catch-box', x: 3, y: 1, material: 'normal' }];
+    level.stones = [{ id: 'jump-stop-box', x: 3, y: 1, material: 'normal' }];
     level.exit = { x: 18, y: 1 };
     level.objective = { type: 'exit-only' };
   });
-  hold(game, 1, 150);
-  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 1]);
-  assert.equal(stone(game, 'jump-catch-box').x, 4);
 
+  // Reach the first push commit, then advance most of the 801ms heavy glide.
+  hold(game, 1, 150, 1);
+  hold(game, 1, 400, 1);
+  const beforeJump = stone(game, 'jump-stop-box');
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [3, 1]);
+  assert.equal(beforeJump.x, 4);
+  assert.ok(beforeJump.continuousX > 3.45 && beforeJump.continuousX < 3.55);
+  assert.equal(beforeJump.motionToX, 4);
+
+  // The jump is consumed on the next fixed step. The rule advances the motion
+  // to that step, then freezes it at the actual fractional pose.
   game.jump();
+  advance(game, FIXED_STEP_MS, { left: false, right: true }, FIXED_STEP_MS);
+  const stopped = stone(game, 'jump-stop-box');
+  assert.equal(game.snapshot().player.airborne, true);
+  assert.equal(stopped.motionToX, undefined);
+  assert.equal(stopped.motionFromX, undefined);
+  assert.equal(stopped.poseLocked, true);
+  const stoppedX = stopped.continuousX;
+  const jumpStepMs = Math.round(FIXED_STEP_MS * 1000) / 1000;
+  const expectedStoppedX = beforeJump.continuousX + jumpStepMs / 801;
+  assert.ok(Math.abs(stoppedX - expectedStoppedX) < 1e-12);
+  assert.ok(stoppedX > 3.45 && stoppedX < 3.6);
+
+  // Airborne time must not continue the old glide or slide to integer cell 4.
+  for (let elapsedMs = 0; elapsedMs < 120; elapsedMs++) {
+    advance(game, 1, { left: false, right: true }, 1);
+    assert.equal(stone(game, 'jump-stop-box').continuousX, stoppedX);
+  }
+
+  // Renderer uses this exact continuous coordinate as its cell-space target.
+  const renderCenterX = stopped.continuousX + 0.5;
+  assert.equal(renderCenterX, stoppedX + 0.5);
+
   let landed = false;
   for (let frame = 0; frame < 40; frame++) {
     advance(game, FIXED_STEP_MS, { left: false, right: true });
@@ -1198,46 +1214,71 @@ test('round 10 jumping during push glide catches the stone smoothly without tele
   }
   assert.equal(landed, true);
   assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [4, 2]);
+  assert.equal(stone(game, 'jump-stop-box').continuousX, stoppedX);
 
-  // Render geometry contract for the worst-case full-cell glide remainder.
-  // The catch-up stone moves right faster than the launch chord; after it
-  // reaches the authoritative cell, the jump arc has already cleared its top.
-  const playerHalfWidthCells = 0.42;
-  const stoneHalfWidthCells = 0.455;
-  const stoneTopY = 1.5 + stoneHalfWidthCells;
-  for (let elapsedMs = 0; elapsedMs <= 430; elapsedMs++) {
-    const progress = elapsedMs / 430;
-    const playerCenterX = jumpRenderFootX(2, 4, elapsedMs, 430) + 0.5;
-    const stoneCenterX = 3.5 + Math.min(
-      1,
-      STONE_JUMP_CATCH_UP_CELLS_PER_SECOND * elapsedMs / 1000,
-    );
-    const horizontalOverlap = Math.abs(stoneCenterX - playerCenterX)
-      < playerHalfWidthCells + stoneHalfWidthCells;
-    const footY = 1 + progress + gravityJumpArcOffset(progress, 1.35);
-    const playerBottomY = footY + 0.03;
-    const verticalOverlap = playerBottomY < stoneTopY;
-    assert.equal(
-      horizontalOverlap && verticalOverlap,
-      false,
-      `jump chord intersects catch-up stone at ${elapsedMs}ms`,
-    );
+  // The logical landing cell is supported by the frozen AABB, not by an
+  // invisible stone at integer x=4.
+  const playerCenterX = 4 + 0.5;
+  const stoneCenterX = stoppedX + 0.5;
+  assert.ok(
+    Math.abs(playerCenterX - stoneCenterX)
+      < PLAYER_BODY_HALF_WIDTH_CELLS + STONE_BODY_HALF_CELLS,
+    'frozen stone AABB must genuinely support the landing cell',
+  );
+
+  // Move off the stone to its right side and stop at the adjacent cell, then
+  // push left. The next push must start from the frozen fractional pose rather
+  // than the stale integer anchor.
+  for (let elapsedMs = 0; elapsedMs < 500; elapsedMs++) {
+    advance(game, 1, { left: false, right: true }, 1);
+    const current = game.snapshot().player;
+    if (!current.airborne && current.x === 5 && current.y === 1) break;
+  }
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [5, 1]);
+  hold(game, -1, 150, 1);
+  const restarted = stone(game, 'jump-stop-box');
+  assert.equal(game.snapshot().pushes, 2);
+  assert.equal(restarted.poseLocked, false);
+  assert.ok(Math.abs(restarted.continuousX - stoppedX) < 1e-9);
+  assert.ok(Math.abs(restarted.motionToX - (stoppedX - 1)) < 1e-9);
+  assert.deepEqual([game.snapshot().player.x, game.snapshot().player.y], [4, 1]);
+
+  hold(game, -1, 100, 1);
+  const afterNextPushGlide = stone(game, 'jump-stop-box');
+  assert.ok(afterNextPushGlide.continuousX < stoppedX - 0.1);
+  assert.ok(afterNextPushGlide.continuousX > stoppedX - 0.2);
+});
+
+test('round 11 stone outline stays scale-invariant through the full push cycle', async () => {
+  const game = webRules(0, (level) => {
+    level.player = { x: 2, y: 1 };
+    level.stones = [{ id: 'constant-shape-box', x: 3, y: 1, material: 'normal' }];
+    level.exit = { x: 18, y: 1 };
+    level.objective = { type: 'exit-only' };
+  });
+
+  for (let elapsedMs = 0; elapsedMs < 951; elapsedMs++) {
+    hold(game, 1, 1, 1);
+    const current = stone(game, 'constant-shape-box');
+    assert.equal(current.bounceSquashMs, 0);
+    assert.equal(current.continuousY, 1);
   }
 
   const rendererSource = await readFile(new URL('../assets/scripts/render/GridRenderer.ts', import.meta.url), 'utf8');
-  const boundaryStart = rendererSource.indexOf('const jumpBoundary');
-  assert.ok(boundaryStart >= 0);
-  const boundaryEnd = rendererSource.indexOf('const pushDelta', boundaryStart);
-  assert.ok(boundaryEnd > boundaryStart);
-  const jumpBoundarySource = rendererSource.slice(boundaryStart, boundaryEnd);
-  assert.doesNotMatch(jumpBoundarySource, /snapStonesToState/);
-  assert.match(jumpBoundarySource, /this\.stoneJumpCatchUpIds\.add\(stone\.id\)/);
-  assert.match(rendererSource, /STONE_JUMP_CATCH_UP_CELLS_PER_SECOND/);
-  assert.match(rendererSource, /this\.glideToward\(previous, target, dtMs, stoneSpeed\)/);
-  assert.match(rendererSource, /const pushedContactStoneId = state\.pushStrainMs > 0/);
-  assert.match(rendererSource, /stone\.id === pushedContactStoneId/);
-  assert.match(rendererSource, /stoneContactWindupPose\(state\.pushStrainMs, time\)/);
-  assert.match(rendererSource, /state\.pushStrainMs < PUSH_WINDUP_MS/);
+  const loopStart = rendererSource.indexOf('for (const stone of state.stones)');
+  const loopEnd = rendererSource.indexOf('const pushDelta', loopStart);
+  assert.ok(loopStart >= 0 && loopEnd > loopStart);
+  const stoneLoopSource = rendererSource.slice(loopStart, loopEnd);
+  assert.match(stoneLoopSource, /const size = s \* 0\.91/);
+  assert.match(stoneLoopSource, /visual\.node\.setScale\(1, 1, 1\)/);
+  assert.doesNotMatch(stoneLoopSource, /stoneScale/);
+  assert.doesNotMatch(stoneLoopSource, /stoneContactWindupPose/);
+  assert.match(stoneLoopSource, /stone\.motionToX !== undefined \|\| stone\.poseLocked === true/);
+  assert.match(stoneLoopSource, /previous\.set\(target\)/);
+  assert.doesNotMatch(rendererSource, /stoneJumpCatchUp|STONE_JUMP_CATCH_UP|stoneContactWindupPose/);
+  // Force feedback remains on non-shape channels.
+  assert.match(rendererSource, /spawnPushFrictionDust/);
+  assert.match(rendererSource, /pushEffortPose/);
 });
 
 test('round 8 undo restores the stone collision snapshot and renderer snap contract', async () => {
@@ -1319,10 +1360,10 @@ test('round 8 jump render X follows the launch-landing chord and snaps on L001 l
   });
 });
 
-test('round 10 build fingerprint, diagnostics and earlier touch/dust wiring remain in source', async () => {
+test('round 11 build fingerprint, diagnostics and earlier touch/dust wiring remain in source', async () => {
   const gameMainSource = await readFile(new URL('../assets/scripts/GameMain.ts', import.meta.url), 'utf8');
-  assert.match(gameMainSource, /e2f9fba85c2bce45e7c103c2627d27e60eaf52e0/);
-  assert.match(gameMainSource, /r10 · e2f9fba\+/);
+  assert.match(gameMainSource, /0daef75692325d11755e9b5a663f01a1223fe5bb/);
+  assert.match(gameMainSource, /r11 · 0daef75\+/);
   assert.match(gameMainSource, /\[Bibilab\] build\/rules fingerprint/);
   assert.match(gameMainSource, /\[Bibilab\] push committed/);
   assert.match(gameMainSource, /contactHeldMs:\s*Math\.round\(event\.contactHeldMs/);

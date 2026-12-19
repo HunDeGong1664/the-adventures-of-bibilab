@@ -7,6 +7,7 @@ import {
   PlayerState,
   PRODUCT_RULES_PROFILE,
   RulesProfile,
+  STONE_BODY_HALF_CELLS,
   StoneState,
   WorldState,
   cellKey,
@@ -35,6 +36,13 @@ interface JumpRequest {
   remainingMs: number;
 }
 
+interface PushDestination {
+  x: number;
+  y: number;
+  continuousX?: number;
+  continuousY?: number;
+}
+
 export interface ChargeView {
   /** Continuous 0..1 value derived from holdMs/150. */
   value: number;
@@ -49,6 +57,8 @@ function clone<T>(value: T): T {
 function samePoint(a: { x: number; y: number }, x: number, y: number): boolean {
   return a.x === x && a.y === y;
 }
+
+const STONE_POSE_EPSILON = 0.0001;
 
 /**
  * Deterministic, engine-independent grid rules.
@@ -126,6 +136,9 @@ export class GameRules {
         slideSteps: 0,
         bounceSquashMs: 0,
         visualBounceMs: 0,
+        continuousX: stone.x,
+        continuousY: stone.y,
+        poseLocked: false,
       })),
       filledPits: [],
       elapsedMs: 0,
@@ -184,6 +197,30 @@ export class GameRules {
     return this.state.stones.find((stone) => samePoint(stone, x, y));
   }
 
+  /**
+   * Cell contact query used by gameplay collision. Product replays and
+   * actively committed push glides keep exact integer cells. A jump-stopped
+   * web-demo stone can be between cells, so its frozen rendered AABB is the
+   * authoritative collision shape until the next push takes it over.
+   */
+  private stoneMatchesCell(stone: StoneState, x: number, y: number): boolean {
+    if (this.profile.id !== 'web-demo' || !stone.poseLocked) {
+      return samePoint(stone, x, y);
+    }
+    const centerX = stone.continuousX + 0.5;
+    const centerY = stone.continuousY + 0.5;
+    const half = STONE_BODY_HALF_CELLS;
+    return centerX + half > x + STONE_POSE_EPSILON
+      && centerX - half < x + 1 - STONE_POSE_EPSILON
+      && centerY + half > y + STONE_POSE_EPSILON
+      && centerY - half < y + 1 - STONE_POSE_EPSILON;
+  }
+
+  private stoneOccupyingCell(x: number, y: number, ignoreStoneId?: string): StoneState | undefined {
+    return this.state.stones.find((stone) =>
+      stone.id !== ignoreStoneId && this.stoneMatchesCell(stone, x, y));
+  }
+
   private isSolidTile(x: number, y: number): boolean {
     const tile = this.tileAt(x, y);
     return tile === 'ground' || tile === 'wall';
@@ -201,15 +238,13 @@ export class GameRules {
   /** A filled pit keeps its pit tile and its bottom stone acts as support. */
   private supports(x: number, y: number, ignoreStoneId?: string): boolean {
     if (this.isSolidTile(x, y)) return true;
-    const stone = this.stoneAt(x, y);
-    return !!stone && stone.id !== ignoreStoneId;
+    return !!this.stoneOccupyingCell(x, y, ignoreStoneId);
   }
 
   private canOccupy(x: number, y: number, ignoreStoneId?: string): boolean {
     if (x < 0 || x >= 20 || y < 0 || y >= 12) return false;
     if (!this.isWalkableTile(x, y)) return false;
-    const stone = this.stoneAt(x, y);
-    return !stone || stone.id === ignoreStoneId;
+    return !this.stoneOccupyingCell(x, y, ignoreStoneId);
   }
 
   private beginCheckpoint(): void {
@@ -341,6 +376,15 @@ export class GameRules {
         this.jumpRequest = null;
         this.coyoteRemainingMs = 0;
         this.coyoteArmed = false;
+        // A jump while a push session is live must freeze that stone at its
+        // actual displayed pose before jump landing is solved. A jump after a
+        // released macro/input gap preserves the previously committed grid
+        // contract; release-freeze rendering is handled by the view layer.
+        const livePushInterruption = this.push.stoneId !== null || this.state.pushStrainMs > 0;
+        if (livePushInterruption) {
+          this.advanceStonePushMotion(dt);
+          this.interruptStonePushMotion();
+        }
         this.startJump(request.boosted, dir);
       } else {
         request.remainingMs = Math.max(0, request.remainingMs - dt);
@@ -388,7 +432,7 @@ export class GameRules {
   ): void {
     const player = this.state.player;
     const targetX = player.x + dir;
-    const stone = this.stoneAt(targetX, player.y);
+    const stone = this.stoneOccupyingCell(targetX, player.y) ?? this.stoneAt(targetX, player.y);
 
     // A viable push/stack wins over the extra side-entry behavior. Otherwise
     // a stone at a well mouth would intercept product push sequences (L013).
@@ -541,6 +585,7 @@ export class GameRules {
    * heavy one-third-walk speed instead of lunging one grid cell.
    */
   private updateContinuousPush(dt: number, stone: StoneState, dir: Direction): void {
+    this.advanceStonePushMotion(dt);
     this.push.heldMs += dt;
     this.push.lastStepMs += dt;
     const firstPushReady = this.push.heldMs >= this.profile.pushActivateMs;
@@ -572,8 +617,94 @@ export class GameRules {
     }
   }
 
+  private advanceStonePushMotion(dt: number): void {
+    if (this.profile.id !== 'web-demo') return;
+    for (const stone of this.state.stones) {
+      if (stone.motionToX === undefined || stone.motionFromX === undefined) continue;
+      const duration = stone.motionDurationMs && stone.motionDurationMs > 0
+        ? stone.motionDurationMs
+        : this.profile.pushRepeatMs;
+      const elapsed = Math.min(duration, (stone.motionElapsedMs ?? 0) + dt);
+      stone.motionElapsedMs = elapsed;
+      const t = duration <= 0 ? 1 : elapsed / duration;
+      stone.continuousX = stone.motionFromX
+        + ((stone.motionToX - stone.motionFromX) * t);
+      stone.continuousY = (stone.motionFromY ?? stone.y)
+        + ((stone.motionToY ?? stone.y) - (stone.motionFromY ?? stone.y)) * t;
+      if (elapsed < duration) continue;
+
+      stone.continuousX = stone.motionToX;
+      stone.continuousY = stone.motionToY ?? stone.continuousY;
+      stone.motionFromX = undefined;
+      stone.motionFromY = undefined;
+      stone.motionToX = undefined;
+      stone.motionToY = undefined;
+      stone.motionElapsedMs = undefined;
+      stone.motionDurationMs = undefined;
+      stone.poseLocked = Math.abs(stone.continuousX - stone.x) > STONE_POSE_EPSILON
+        || Math.abs(stone.continuousY - stone.y) > STONE_POSE_EPSILON;
+    }
+  }
+
+  /** Jump stops the displayed stone immediately; no catch-up to a grid cell. */
+  private interruptStonePushMotion(): void {
+    if (this.profile.id !== 'web-demo') return;
+    for (const stone of this.state.stones) {
+      if (stone.motionToX === undefined) continue;
+      stone.motionFromX = undefined;
+      stone.motionFromY = undefined;
+      stone.motionToX = undefined;
+      stone.motionToY = undefined;
+      stone.motionElapsedMs = undefined;
+      stone.motionDurationMs = undefined;
+      stone.poseLocked = Math.abs(stone.continuousX - stone.x) > STONE_POSE_EPSILON
+        || Math.abs(stone.continuousY - stone.y) > STONE_POSE_EPSILON;
+    }
+  }
+
+  /**
+   * Destination for a stone already stopped between cells. The physical move
+   * is exactly one cell from its fractional rendered pose; x/y remain the
+   * nearest deterministic grid anchor used by events and settled systems.
+   */
+  private continuousPushDestination(
+    stone: StoneState,
+    dir: Direction,
+  ): PushDestination | null {
+    const fromX = stone.continuousX;
+    const fromY = stone.continuousY;
+    const toX = fromX + dir;
+    const toY = fromY;
+    const anchorX = Math.floor(toX + 0.5 + STONE_POSE_EPSILON);
+    const anchorY = Math.floor(toY + 0.5 + STONE_POSE_EPSILON);
+    if (!Number.isFinite(anchorX) || !Number.isFinite(anchorY)) return null;
+    if (!this.canOccupy(anchorX, anchorY, stone.id)) return null;
+
+    // Sweep the stone AABB across the one-cell move so another stone cannot be
+    // skipped merely because the destination anchor is still a fractional cell.
+    const half = STONE_BODY_HALF_CELLS;
+    const minCenterX = Math.min(fromX, toX) + 0.5;
+    const maxCenterX = Math.max(fromX, toX) + 0.5;
+    const minCenterY = Math.min(fromY, toY) + 0.5;
+    const maxCenterY = Math.max(fromY, toY) + 0.5;
+    for (const other of this.state.stones) {
+      if (other.id === stone.id) continue;
+      const otherCenterX = (other.poseLocked ? other.continuousX : other.x) + 0.5;
+      const otherCenterY = (other.poseLocked ? other.continuousY : other.y) + 0.5;
+      if (maxCenterX + half <= otherCenterX - half + STONE_POSE_EPSILON) continue;
+      if (minCenterX - half >= otherCenterX + half - STONE_POSE_EPSILON) continue;
+      if (maxCenterY + half <= otherCenterY - half + STONE_POSE_EPSILON) continue;
+      if (minCenterY - half >= otherCenterY + half - STONE_POSE_EPSILON) continue;
+      return null;
+    }
+    return { x: anchorX, y: anchorY, continuousX: toX, continuousY: toY };
+  }
+
   /** Pure destination query for push/stack precedence; does not mutate state. */
-  private pushDestination(stone: StoneState, dir: Direction): { x: number; y: number } | null {
+  private pushDestination(stone: StoneState, dir: Direction): PushDestination | null {
+    if (this.profile.id === 'web-demo' && stone.material === 'normal' && stone.poseLocked) {
+      return this.continuousPushDestination(stone, dir);
+    }
     const targetX = stone.x + dir;
     const targetY = stone.y;
     const targetOccupant = this.stoneAt(targetX, targetY);
@@ -595,8 +726,52 @@ export class GameRules {
     return this.canOccupy(targetX, targetY) ? { x: targetX, y: targetY } : null;
   }
 
+  private tryContinuousPush(stone: StoneState, dir: Direction): boolean {
+    const destination = this.continuousPushDestination(stone, dir);
+    if (!destination) {
+      this.emitBlockedThrottled(stone.continuousX + dir, stone.continuousY);
+      return false;
+    }
+
+    this.beginCheckpoint();
+    const fromX = stone.continuousX;
+    const fromY = stone.continuousY;
+    stone.x = destination.x;
+    stone.y = destination.y;
+    stone.awake = true;
+    stone.poseLocked = false;
+    stone.continuousX = fromX;
+    stone.continuousY = fromY;
+    stone.motionFromX = fromX;
+    stone.motionFromY = fromY;
+    stone.motionToX = destination.continuousX ?? destination.x;
+    stone.motionToY = destination.continuousY ?? destination.y;
+    stone.motionElapsedMs = 0;
+    stone.motionDurationMs = this.profile.pushRepeatMs;
+
+    this.state.player.x += dir;
+    this.state.pushes++;
+    this.emit('push', stone.x, stone.y, {
+      stoneId: stone.id,
+      contactHeldMs: this.push.heldMs,
+      contactArmDelayMs: this.push.contactArmDelayMs,
+    });
+    this.settleStone(stone, dir);
+    // Gravity may change the settled Y after the horizontal destination was
+    // chosen; animate the continuous pose to the final settled coordinate.
+    stone.motionToY = stone.y;
+    this.resolveSupportAfterMovement();
+    this.commitCheckpoint();
+    return true;
+  }
+
   private tryPush(stone: StoneState, dir: Direction): boolean {
+    if (this.profile.id === 'web-demo' && stone.material === 'normal' && stone.poseLocked) {
+      return this.tryContinuousPush(stone, dir);
+    }
+    const oldX = stone.x;
     const oldY = stone.y;
+    const animateHeavyStone = this.profile.id === 'web-demo' && stone.material === 'normal';
     const destination = this.pushDestination(stone, dir);
     if (!destination) {
       this.emitBlockedThrottled(stone.x + dir, stone.y);
@@ -608,6 +783,28 @@ export class GameRules {
     stone.x = targetX;
     stone.y = targetY;
     stone.awake = true;
+    stone.poseLocked = false;
+    if (animateHeavyStone) {
+      // The integer rule commit remains immediate, while the deterministic
+      // continuous pose drives the slow heavy glide and jump interruption.
+      stone.continuousX = oldX;
+      stone.continuousY = oldY;
+      stone.motionFromX = oldX;
+      stone.motionFromY = oldY;
+      stone.motionToX = targetX;
+      stone.motionToY = targetY;
+      stone.motionElapsedMs = 0;
+      stone.motionDurationMs = this.profile.pushRepeatMs;
+    } else {
+      stone.continuousX = targetX;
+      stone.continuousY = targetY;
+      stone.motionFromX = undefined;
+      stone.motionFromY = undefined;
+      stone.motionToX = undefined;
+      stone.motionToY = undefined;
+      stone.motionElapsedMs = undefined;
+      stone.motionDurationMs = undefined;
+    }
     this.state.player.x += dir;
     this.state.pushes++;
     this.emit('push', stone.x, stone.y, {
@@ -621,6 +818,7 @@ export class GameRules {
     const stackedOnStone = targetY > oldY && !!this.stoneAt(targetX, targetY - 1);
     this.settleStone(stone, dir);
     if (stackedOnStone) stone.y = targetY;
+    if (animateHeavyStone) stone.motionToY = stone.y;
     this.resolveSupportAfterMovement();
     this.commitCheckpoint();
     return true;

@@ -4,6 +4,11 @@ export type StoneMaterial = 'normal' | 'ice' | 'bounce';
 export type TileType = 'empty' | 'ground' | 'pit' | 'wall' | 'exit';
 export type LevelSource = 'original-port' | 'mechanism-sample' | 'product-data';
 
+/** The rendered stone body is 0.91 cell wide/tall, giving a 0.455 half-size. */
+export const STONE_BODY_HALF_CELLS = 0.455;
+/** Player body half-width used by jump landing overlap checks. */
+export const PLAYER_BODY_HALF_WIDTH_CELLS = 0.42;
+
 export interface StoneSpawn {
   id: string;
   x: number;
@@ -93,6 +98,21 @@ export interface StoneState extends Cell {
   slideSteps: number;
   bounceSquashMs: number;
   visualBounceMs: number;
+  /**
+   * Authoritative rendered/collision pose in cell coordinates. Ordinary grid
+   * stones keep this equal to x/y; an interrupted heavy push can stop between
+   * cells, in which case this fractional pose is used for collision.
+   */
+  continuousX: number;
+  continuousY: number;
+  motionFromX?: number;
+  motionFromY?: number;
+  motionToX?: number;
+  motionToY?: number;
+  motionElapsedMs?: number;
+  motionDurationMs?: number;
+  /** True after a jump interrupts a push glide and leaves a fractional pose. */
+  poseLocked?: boolean;
 }
 
 export interface PlayerState extends Cell {
